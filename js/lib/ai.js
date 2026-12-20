@@ -1,0 +1,451 @@
+/* SpareLink AI — requirement extraction + inventory matching.
+   Deterministic on-device engine (no external LLM/API keys required).
+   Everything it returns is explainable: every score carries its reasons. */
+window.SL = window.SL || {};
+(function () {
+  const STOP = new Set(('need needed needs want wants urgently urgent asap please a an the for of to in at on our my we i '
+    + 'is are was were with without and or if any some this that has have having find search get buy purchase '
+    + 'part parts spare spares item items stock available availability near nearby close closest today tomorrow '
+    + 'immediately right now machine line plant factory works stopped down broken failure seized not working '
+    + 'good quality original genuine brand new size specification specifications spec specs requirement quantity '
+    + 'qty pcs pieces nos units please help require required from supplier suppliers shop store price cheapest '
+    + 'cheap budget rs inr rupee rupees maximum min max within hours hour day days week weeks').split(' '));
+
+  const CAT_WORDS = [
+    ['Bearings', ['bearing', 'bearings', 'ball bearing', 'roller bearing', '6205', '6305', '6204', '6206', 'taper', 'spherical']],
+    ['Belts', ['belt', 'belts', 'v-belt', 'vbelt', 'timing belt', 'spz', 'b-section', 'a-section']],
+    ['Motors', ['motor', 'motors', 'induction motor', 'hp motor', 'kw motor', 'rewound', 'rewinding']],
+    ['Gearboxes', ['gearbox', 'gearboxes', 'reducer', 'worm gear', 'planetary']],
+    ['Pumps', ['pump', 'pumps', 'monoblock', 'submersible', 'impeller', 'slurry']],
+    ['Seals & Gaskets', ['seal', 'seals', 'gasket', 'gaskets', 'o-ring', 'o ring', 'oring', 'oil seal', 'mechanical seal']],
+    ['Electrical', ['contactor', 'vfd', 'drive', 'inverter', 'plc', 'mpcb', 'mccb', 'breaker', 'starter', 'electrical']],
+    ['Sensors', ['sensor', 'sensors', 'proximity', 'photoelectric', 'encoder', 'switch']],
+    ['Hydraulics', ['hydraulic', 'hose', 'valve', 'cylinder', 'solenoid', 'pneumatic', 'gauge', 'cylinder seal']],
+    ['Power Transmission', ['chain', 'sprocket', 'bush', 'coupling', 'pulley', 'taper lock']],
+    ['Filters', ['filter', 'filters', 'element', 'micron']],
+    ['Material Handling', ['conveyor', 'idler', 'roller', 'belt conveyor', 'conveyor belt']],
+    ['Lubricants', ['grease', 'lubricant', 'oil', 'ep grease']],
+    ['Fasteners', ['bolt', 'nuts', 'fastener', 'screw', 'stud']]
+  ];
+
+  // words that describe a category rather than a specific part — excluded from keyword coverage
+  const CAT_TOKENS = new Set();
+  CAT_WORDS.forEach((p) => p[1].forEach((w) => w.split(/[\s-]+/).forEach((t) => { if (t.length > 2) CAT_TOKENS.add(t); })));
+
+  const URGENCY = [
+    ['critical', ['line stopped', 'line down', 'line is down', 'shutdown', 'breakdown', 'seized', 'production stopped', 'immediately', 'right now', 'today itself', 'emergency', 'critical', 'shut down']],
+    ['urgent', ['urgent', 'urgently', 'asap', 'today', 'within 24', 'tomorrow morning', 'quickly', 'fast', 'priority']]
+  ];
+
+  function norm(s) { return String(s == null ? '' : s).toLowerCase(); }
+  function alnum(s) { return norm(s).replace(/[^a-z0-9]/g, ''); }
+  function ui0(n) { return new Intl.NumberFormat('en-IN').format(Number(n) || 0); }
+  function tokens(s) {
+    return norm(s).replace(/[^a-z0-9\-\.\s]/g, ' ').split(/\s+/).filter(Boolean);
+  }
+  function nf(n) { return new Intl.NumberFormat('en-IN').format(Math.round(n || 0)); }
+  function money(n) { return '₹' + nf(n); }
+
+  function haversine(a, b) {
+    if (!a || !b || a.lat == null || b.lat == null) return null;
+    const R = 6371;
+    const dLat = (b.lat - a.lat) * Math.PI / 180;
+    const dLng = (b.lng - a.lng) * Math.PI / 180;
+    const la1 = a.lat * Math.PI / 180, la2 = b.lat * Math.PI / 180;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
+    return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 10) / 10;
+  }
+
+  function dimsOf(text) {
+    const out = {};
+    const bore = /bore\s*([0-9.]+)\s*mm/i.exec(text) || /([0-9.]+)\s*mm\s*bore/i.exec(text);
+    const od = /od\s*([0-9.]+)\s*mm/i.exec(text) || /([0-9.]+)\s*mm\s*(?:od|outer)/i.exec(text);
+    if (bore) out.bore = parseFloat(bore[1]);
+    if (od) out.od = parseFloat(od[1]);
+    return out;
+  }
+
+  /* ---------------- which part is being asked for ---------------- */
+  // Last category word in a phrase: "conveyor gearbox bearing" is a bearing,
+  // "oil seal" is a seal. On a tie the longer, more specific term wins.
+  function lastCategory(phrase) {
+    let cat = '', end = -1, len = 0;
+    CAT_WORDS.forEach(function (pair) {
+      pair[1].forEach(function (w) {
+        const at = phrase.lastIndexOf(w);
+        if (at < 0) return;
+        const e = at + w.length;
+        if (e > end || (e === end && w.length > len)) { cat = pair[0]; end = e; len = w.length; }
+      });
+    });
+    return cat;
+  }
+
+  // The part normally comes before where it is used ("bearing for conveyor gearbox"),
+  // so take the first phrase that names a category. Text after "need" is tried first.
+  function detectCategory(lower) {
+    const need = /\b(?:needs?|requires?|want|looking for)\b(?!\s*[.,;:!]|\s+(?:for|in|on|at|it|by|today)\b)(.*)/.exec(lower.replace(/\s+/g, ' '));
+    const texts = need ? [need[1], lower] : [lower];
+    for (const text of texts) {
+      const phrases = text.split(/[.,;:!?](?=\s|$)|\s[—–-]\s|\n|\b(?:for|in|on|at|from|with|inside)\b/);
+      for (const phrase of phrases) {
+        const cat = lastCategory(phrase);
+        if (cat) return cat;
+      }
+    }
+    return '';
+  }
+
+  /* ---------------- how many are needed ---------------- */
+  // "need 5 HP motor", "for 25 mm shaft" and "need 6205 bearing" contain a rating,
+  // a size and a part code, not a quantity.
+  function quantityOf(lower, category) {
+    const isCode = (n) => category === 'Bearings' && /^[2-7]\d{3}$/.test(n);
+    const patterns = [
+      /\b(?:qty|quantity)(?:\s+of)?[\s:=-]*(\d{1,4})\b/g,
+      /(?<![\d.])\b(\d{1,4})\s*(?:pcs|pieces|nos|numbers|units|qty|quantity|no\.?s)\b/g,
+      /\b(?:needs?|requires?|want|for)\s+(\d{1,4})\b(?!\s*(?:\.\d|[x×*\/]\s*\d|-|%|"|(?:hp|kw|mm|cm|inch|inches|rpm|volts?|v|amps?|a(?!-)|bar|hz|phase|pole|microns?|cc|ton|hours?|hrs?|days?|weeks?)\b))/g
+    ];
+    for (const re of patterns) {
+      for (const m of lower.matchAll(re)) if (!isCode(m[1])) return Math.max(1, parseInt(m[1], 10));
+    }
+    return 1;
+  }
+
+  /* ---------------- requirement extraction ---------------- */
+  function parse(text, hint) {
+    const raw = String(text || '');
+    const lower = norm(raw);
+    const req = {
+      raw: raw,
+      category: '',
+      brand: '',
+      models: [],
+      dims: {},
+      quantity: 1,
+      unit: 'pcs',
+      priority: 'standard',
+      keywords: [],
+      area: '',
+      condition: '',
+      confidence: 0.5,
+      notes: [],
+      source: hint && hint.source ? hint.source : 'text'
+    };
+
+    // category
+    req.category = detectCategory(lower);
+
+    // brand
+    const brands = (window.SL_SEED && window.SL_SEED.BRANDS) || [];
+    brands.forEach(function (b) {
+      if (new RegExp('\\b' + b.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lower)) {
+        if (!req.brand) req.brand = b;
+      }
+    });
+
+    // model numbers: alphanumeric part codes
+    const modelCands = [];
+    tokens(raw).forEach(function (t) {
+      const clean = t.replace(/^[.,;:()]+|[.,;:()]+$/g, '');
+      if (!clean || clean.length < 3) return;
+      if (!/\d/.test(clean)) return;
+      if (/^\d{1,4}$/.test(clean)) return; // pure small numbers are usually quantities/dims
+      if (STOP.has(clean)) return;
+      if (/^\d+(mm|kg|hp|kw|a|v|bar|rpm|m)$/i.test(clean)) return;
+      modelCands.push(clean);
+    });
+    // keep full codes first (e.g. 6205-2rs1 before 6205)
+    modelCands.sort(function (a, b) { return b.length - a.length; });
+    req.models = Array.from(new Set(modelCands.map((m) => m.toUpperCase()))).slice(0, 6);
+
+    // bearing-style size codes such as 6205 without hyphen
+    if (!req.models.length) {
+      const m = /\b([2-7][0-9]{3})\b(?!\s*(?:rpm|mm|pcs|pieces|nos|units)\b)/.exec(lower);
+      if (m) req.models.push(m[1]);
+    }
+
+    // dimensions
+    req.dims = dimsOf(raw);
+    if (!req.dims.bore) {
+      const mm = /([0-9]{2})\s*mm/g, found = [];
+      let g;
+      while ((g = mm.exec(lower))) found.push(parseFloat(g[1]));
+      if (found.length === 1) req.dims.bore = found[0];
+    }
+
+    // motors / drives: power rating and speed
+    const pw = powerOf(raw);
+    req.power_hp = pw.hp;
+    req.power_kw = pw.kw;
+    req.rpm = pw.rpm;
+
+    // quantity
+    req.quantity = quantityOf(lower, req.category);
+    if (hint && hint.quantity) req.quantity = Math.max(1, parseInt(hint.quantity, 10) || 1);
+    if (hint && hint.unit) req.unit = hint.unit;
+
+    // priority
+    URGENCY.forEach(function (pair) {
+      pair[1].forEach(function (w) {
+        if (lower.indexOf(w) > -1 && req.priority !== 'critical') req.priority = pair[0];
+      });
+    });
+    if (hint && hint.priority) req.priority = hint.priority;
+
+    // condition preference
+    if (/refurb|used|second hand|recondition/.test(lower)) req.condition = 'refurbished';
+    else if (/genuine|original|oem|brand new/.test(lower)) req.condition = 'new';
+
+    // area
+    const geo = (window.SL_SEED && window.SL_SEED.AREA_GEO) || {};
+    Object.keys(geo).forEach(function (a) {
+      if (lower.indexOf(norm(a.split(' ')[0])) > -1) req.area = a;
+    });
+
+    // leftover important keywords
+    req.keywords = Array.from(new Set(tokens(raw).filter(function (t) {
+      if (t.length < 3) return false;
+      if (STOP.has(t)) return false;
+      if (/^\d+$/.test(t)) return false;
+      return true;
+    }))).slice(0, 12);
+
+    // confidence heuristic
+    let c = 0.3;
+    if (req.category) c += 0.28;
+    if (req.models.length) c += 0.24;
+    if (req.dims.bore || req.dims.od) c += 0.1;
+    if (req.brand) c += 0.06;
+    if (raw.trim().length > 12) c += 0.04;
+    req.confidence = Math.min(0.97, Math.round(c * 100) / 100);
+
+    if (hint && hint.models && hint.models.length) req.models = Array.from(new Set(hint.models.concat(req.models)));
+    if (hint && hint.category && !req.category) req.category = hint.category;
+
+    return req;
+  }
+
+  /* ---------------- matching ---------------- */
+  function itemDims(it) {
+    const text = (it.specs || '') + ' ' + (it.part_name || '');
+    return dimsOf(text);
+  }
+
+  function modelFamily(model) {
+    // bearing family stem: strip suffix after '-' and trailing seal codes
+    const a = alnum(model);
+    if (!a) return '';
+    const m = /^(\d{4})/.exec(a);
+    return m ? m[1] : a;
+  }
+
+  /* power rating (HP) + rpm pulled out of a listing or a requirement */
+  function powerOf(text) {
+    const t = norm(text);
+    const out = { hp: null, kw: null, rpm: null };
+    const hp = /([0-9]+(?:\.[0-9]+)?)\s*hp\b/.exec(t);
+    const kw = /([0-9]+(?:\.[0-9]+)?)\s*kw\b/.exec(t);
+    const rpm = /([0-9]{3,4})\s*rpm/.exec(t);
+    if (hp) out.hp = parseFloat(hp[1]);
+    if (kw) out.kw = parseFloat(kw[1]);
+    if (rpm) out.rpm = parseInt(rpm[1], 10);
+    // "3.7 kW" motors are described as 5 HP in the Indian market
+    if (!out.hp && out.kw) out.hp = Math.round((out.kw / 0.7457) * 10) / 10;
+    if (!out.kw && out.hp) out.kw = Math.round(out.hp * 0.7457 * 10) / 10;
+    return out;
+  }
+
+  function itemPower(it) {
+    return powerOf([it.part_name, it.specs, it.description, it.keywords].join(' '));
+  }
+
+  function scoreItem(req, it) {
+    const reasons = [];
+    const cautions = [];
+    let modelExact = false, modelFamilial = false, catMatch = false, brandMatch = false;
+
+    const hay = norm([it.part_name, it.model_no, it.brand, it.category, it.specs, it.keywords, it.description].join(' '));
+    const hayTokens = new Set(tokens(hay));
+
+    // ---- category gate: only same-category stock is ever proposed
+    catMatch = !!(req.category && it.category === req.category);
+    if (!catMatch) return { gate: false };
+
+    // ---- model / part code
+    const itAlnum = alnum(it.model_no);
+    req.models.forEach(function (m) {
+      const ma = alnum(m);
+      if (!ma || ma.length < 3) return;
+      if (ma === itAlnum || ma === alnum(it.part_name)) modelExact = true;
+      else if (itAlnum.indexOf(ma) > -1 || ma.indexOf(itAlnum) > -1) modelFamilial = true;
+      else if (modelFamily(m) && modelFamily(m) === modelFamily(it.model_no)) modelFamilial = true;
+    });
+    // bearing size code (6205) implied by the model itself
+    if (modelExact) reasons.push('Part code <b>' + it.model_no + '</b> matches the requirement.');
+    else if (modelFamilial) reasons.push('Same model family (<b>' + it.model_no + '</b>) — usually interchangeable fitment.');
+
+    // ---- brand
+    if (req.brand && norm(it.brand) === norm(req.brand)) {
+      brandMatch = true;
+      reasons.push('Requested brand <b>' + it.brand + '</b>.');
+    } else if (req.brand) {
+      cautions.push('Brand is ' + it.brand + ', not ' + req.brand + '.');
+    }
+
+    // ---- dimensions
+    const id = itemDims(it);
+    let dimMatched = 0, dimTotal = 0, mismatch = 0;
+    ['bore', 'od'].forEach(function (k) {
+      if (!req.dims[k]) return;
+      dimTotal++;
+      if (id[k] && Math.abs(id[k] - req.dims[k]) < 0.51) dimMatched++;
+      else if (id[k]) { mismatch++; cautions.push((k === 'bore' ? 'Bore ' : 'OD ') + id[k] + ' mm differs from the ' + req.dims[k] + ' mm requested.'); }
+    });
+    if (dimTotal && dimMatched === dimTotal) {
+      reasons.push('Dimensions confirmed (' + Object.keys(req.dims).filter((k) => req.dims[k]).map(function (k) {
+        return (k === 'bore' ? 'bore ' : 'OD ') + req.dims[k] + ' mm';
+      }).join(', ') + ').');
+    }
+
+    // ---- power rating (motors)
+    const ip = itemPower(it);
+    let powerMatched = 0, powerTotal = 0;
+    if (req.power_hp || req.power_kw) {
+      powerTotal++;
+      const wantHp = req.power_hp || (req.power_kw ? req.power_kw / 0.7457 : null);
+      if (ip.hp && wantHp && Math.abs(1 - ip.hp / wantHp) < 0.12) { powerMatched++; reasons.push('Power rating matches (' + ip.hp + ' HP).'); }
+      else if (ip.hp) { mismatch++; cautions.push('Rated ' + ip.hp + ' HP, requirement is ' + Math.round(wantHp * 10) / 10 + ' HP.'); }
+    }
+    ['rpm'].forEach(function (k) {
+      if (req[k] && ip[k]) {
+        if (Math.abs(1 - ip[k] / req[k]) < 0.05) reasons.push('Speed matches (' + ip[k] + ' rpm).');
+        else { mismatch++; cautions.push('Rated ' + ip[k] + ' rpm vs ' + req[k] + ' rpm requested.'); }
+      }
+    });
+
+    // ---- keyword coverage (category words excluded: they are already gated)
+    const kws = req.keywords.filter(function (k) { return !CAT_TOKENS.has(k) && !/^\d/.test(k); });
+    let hits = 0;
+    kws.forEach(function (k) { if (hayTokens.has(k) || hay.indexOf(k) > -1) hits++; });
+    const coverage = kws.length ? hits / kws.length : 0;
+    if (hits >= 2) reasons.push('Matched ' + hits + ' of ' + kws.length + ' requirement keywords.');
+
+    // ---- stock & condition (advisory, not a mismatch)
+    if (Number(it.qty) >= req.quantity) reasons.push(ui0(it.qty) + ' in stock — covers your ' + req.quantity + ' ' + (req.unit || 'pcs') + '.');
+    else cautions.push('Only ' + ui0(it.qty) + ' ' + (it.unit || 'pcs') + ' available — short of ' + req.quantity + '.');
+    if (it.condition === 'refurbished') cautions.push('Refurbished unit — confirm warranty and inspection terms.');
+    if (it.condition === 'used') cautions.push('Used unit — inspect before purchase.');
+
+    // ---- classification
+    let kind = 'alternative';
+    if (modelExact) kind = 'exact';
+    else if (modelFamilial && !mismatch) kind = 'exact';
+    else if (!req.models.length && powerTotal && powerMatched === powerTotal && !mismatch) kind = 'exact';
+    else if (!req.models.length && !powerTotal && dimTotal && dimMatched === dimTotal && coverage >= 0.55) kind = 'exact';
+    else if (!req.models.length && !powerTotal && !dimTotal && coverage >= 0.8) kind = 'exact';
+
+    // ---- confidence (spread within each class)
+    let raw = 0.34 + 0.2;                      // category gate passed
+    if (modelExact) raw += 0.34;
+    else if (modelFamilial) raw += 0.17;
+    if (brandMatch) raw += 0.05;
+    if (dimTotal) raw += 0.1 * (dimMatched / dimTotal);
+    if (powerTotal) raw += 0.08 * (powerMatched / powerTotal);
+    raw += 0.12 * coverage;
+    if (Number(it.qty) >= req.quantity) raw += 0.03;
+    raw -= 0.05 * mismatch;
+    raw -= 0.01 * (cautions.length - mismatch);
+    raw = Math.max(0, Math.min(1, raw));
+    // exact → 71–97, alternative → 34–67 (never overlapping)
+    const rel = kind === 'exact'
+      ? 0.71 + 0.26 * Math.min(1, Math.max(0, (raw - 0.72) / 0.28))
+      : 0.34 + 0.33 * Math.min(1, Math.max(0, (raw - 0.5) / 0.32));
+
+    return {
+      gate: true, kind: kind, rel: rel, reasons: reasons, cautions: cautions,
+      modelExact: modelExact, modelFamilial: modelFamilial, catMatch: catMatch,
+      brandMatch: brandMatch, coverage: coverage, dimMatched: dimMatched, dimTotal: dimTotal,
+      dims: id
+    };
+  }
+
+
+  function match(req, inventory, suppliers, buyerArea) {
+    const supById = {};
+    (suppliers || []).forEach(function (s) { supById[s.id] = s; });
+    const buyerGeo = ((window.SL_SEED || {}).AREA_GEO || {})[buyerArea] || { lat: 21.145, lng: 79.088 };
+    const rows = [];
+
+    (inventory || []).forEach(function (it) {
+      if (it.status && it.status !== 'active') return;
+      const sc = scoreItem(req, it);
+      if (!sc.gate) return;
+      const sup = supById[it.supplier_id];
+      if (!sup) return;
+      const dist = haversine(buyerGeo, { lat: sup.lat, lng: sup.lng });
+      // proximity + supplier trust nudge the confidence a little (never reclassify)
+      let rel = sc.rel;
+      if (dist != null) rel += Math.max(0, 0.055 - dist * 0.0011);
+      rel += Math.min(0.025, ((sup.rating || 4) - 4) * 0.02);
+      rel = Math.max(0.2, Math.min(sc.kind === 'exact' ? 0.97 : 0.68, rel));
+      rows.push({
+        item: it, supplier: sup, distance_km: dist, kind: sc.kind,
+        confidence: Math.round(rel * 100),
+        reasons: sc.reasons.slice(), cautions: sc.cautions.slice(),
+        dims: sc.dims, available_qty: it.qty,
+        eta: it.lead_time_days === 0 ? 'Same-day pickup' : (it.lead_time_days + ' day' + (it.lead_time_days > 1 ? 's' : '') + ' lead'),
+        total_price: (it.price || 0) * req.quantity
+      });
+    });
+
+    rows.sort(function (a, b) {
+      if (a.kind !== b.kind) return a.kind === 'exact' ? -1 : 1;
+      return b.confidence - a.confidence;
+    });
+    const exact = rows.filter((r) => r.kind === 'exact');
+    const alts = rows.filter((r) => r.kind === 'alternative');
+    return { exact: exact.slice(0, 8), alternatives: alts.slice(0, 8), all: rows.slice(0, 16), buyerGeo: buyerGeo };
+  }
+
+  function explain(req, results) {
+    const n = results.exact.length, a = results.alternatives.length;
+    const lines = [];
+    if (!n && !a) {
+      return 'I could not find inventory matching "' + (req.raw || 'that part') + '". Try adding the part number, bore/OD size, brand, or quantity — or widen the radius and include refurbished stock.';
+    }
+    const parts = [];
+    parts.push('Reading your request I identified ' + (req.category ? 'a <b>' + req.category.toLowerCase() + '</b> requirement' : 'an industrial spares requirement'));
+    if (req.models.length) parts.push('part code <b>' + req.models.slice(0, 2).join(' / ') + '</b>');
+    if (req.dims.bore || req.dims.od) parts.push('size ' + [req.dims.bore ? 'bore ' + req.dims.bore + ' mm' : '', req.dims.od ? 'OD ' + req.dims.od + ' mm' : ''].filter(Boolean).join(', '));
+    if (req.brand) parts.push('brand <b>' + req.brand + '</b>');
+    parts.push('quantity <b>' + req.quantity + '</b> ' + (req.unit || 'pcs'));
+    lines.push(parts.join(', ') + '.');
+    lines.push('I found <b>' + n + '</b> exact match' + (n === 1 ? '' : 'es') + ' and <b>' + a + '</b> potential alternative' + (a === 1 ? '' : 's') + ' within the Nagpur network.');
+    if (n) {
+      const top = results.exact[0];
+      lines.push('Closest exact stock: <b>' + top.supplier.name + '</b>, ' + top.distance_km + ' km away, ' + (top.available_qty >= req.quantity ? 'full quantity available' : 'partial quantity') + ' at ' + money(top.item.price) + ' per ' + (top.item.unit || 'pcs') + '.');
+    }
+    if (a) {
+      lines.push('Alternatives are listed separately — each one shows why it is similar and what to verify before ordering.');
+    }
+    if (req.priority === 'critical') lines.push('Flagged as <b>critical</b>: I prioritised same-day pickup and nearest suppliers first.');
+    return lines.join(' ');
+  }
+
+  function brainAdvice(results, req) {
+    const tips = [];
+    const ex = results.exact[0];
+    if (ex) {
+      tips.push('Send enquiries to your top 2 exact matches simultaneously' + (ex.supplier.response_mins ? ' — in the demo network first responses typically land in ~' + ex.supplier.response_mins + ' minutes.' : '.'));
+      if (ex.distance_km != null && ex.distance_km < 12) tips.push(ex.supplier.name + ' is ' + ex.distance_km + ' km away — a same-day pickup avoids courier delay.');
+    }
+    const alt = results.alternatives[0];
+    if (alt && alt.cautions.length) tips.push('For the alternative from ' + alt.supplier.name + ': ' + alt.cautions[0]);
+    if (req.priority === 'critical') tips.push('For an unplanned stoppage, buy matching stock now and place the OEM part on a planned order to keep a spare on the shelf.');
+    if (!tips.length) tips.push('Add the OEM part number and bore/OD dimensions to sharpen matching accuracy.');
+    return tips;
+  }
+
+  window.SL.ai = { parse, match, explain, brainAdvice, haversine, money, nf, dimsOf, itemDims, norm };
+})();
