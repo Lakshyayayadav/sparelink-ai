@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpareLink AI — Workspace</title>
+<meta name="description" content="SpareLink AI workspace: AI part search, supplier marketplace, urgent sourcing requests, inventory management and network admin.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400;500;700&family=Kalam:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23123a8f'/><text x='16' y='22' font-family='sans-serif' font-size='15' font-weight='bold' fill='white' text-anchor='middle'>S</text></svg>">
+</head>
+<body>
+
+<!-- boot overlay -->
+<div id="boot" style="position:fixed;inset:0;z-index:200;background:#fff;display:grid;place-items:center;text-align:center;padding:2rem">
+  <div>
+    <div style="width:44px;height:44px;border-radius:12px;background:linear-gradient(145deg,#5c574a,#2a2723);color:#fff;display:grid;place-items:center;font-family:Sora,sans-serif;font-weight:700;margin:0 auto 1rem">S</div>
+    <p style="font-family:Sora,sans-serif;font-weight:600;color:#14171c;margin-bottom:.3rem">SpareLink AI</p>
+    <p id="boot-msg" style="font-size:.84rem;color:#a39c89;margin:0">Starting workspace…</p>
+    <p style="margin-top:1rem"><span class="spin dark"></span></p>
+  </div>
+</div>
+
+<div id="app"></div>
+<div id="modal-host"></div>
+<div id="sl-print"></div>
+
+<script src="js/data/seed.js"></script>
+<script src="js/lib/store.js"></script>
+<script src="js/lib/ai.js"></script>
+<script src="js/lib/ui.js"></script>
+<script src="js/views/auth.js"></script>
+<script src="js/views/search.js"></script>
+<script src="js/views/factory.js"></script>
+<script src="js/views/supplier.js"></script>
+<script src="js/views/admin.js"></script>
+<script src="js/views/shared.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

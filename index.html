@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SpareLink AI — Industrial spare parts, found in minutes</title>
+    <meta
+      name="description"
+      content="SpareLink AI finds nearby industrial spare-part inventory across Nagpur's factory belt. Describe the part in plain language or upload a photo — get exact matches and clearly-labelled alternatives, then send an urgent sourcing request."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400;500;700&family=Kalam:wght@400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/landing.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23123a8f'/><text x='16' y='22' font-family='sans-serif' font-size='15' font-weight='bold' fill='white' text-anchor='middle'>S</text></svg>"
+    />
+    <meta
+      property="og:image"
+      content="https://bolt.new/static/og_default.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:image"
+      content="https://bolt.new/static/og_default.png"
+    />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="index.html">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>SpareLink AI<small>Nagpur industrial network</small></span>
+        </a>
+        <nav class="nav-links" aria-label="Main">
+          <a href="#problem">Problem</a>
+          <a href="#how">How it works</a>
+          <a href="#features">Platform</a>
+          <a href="#demo">Demo access</a>
+          <a class="btn btn-sm" href="app.html" style="color: #fff"
+            >Open the app</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <!-- HERO -->
+      <section class="hero">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="kicker reveal">
+              <span class="kicker-sq" aria-hidden="true"></span>Incident ·
+              Butibori MIDC · Line 3 conveyor gearbox
+            </p>
+            <h1 class="reveal">
+              The bearing you need is in a store room
+              <span class="hl">4&nbsp;km</span> away.
+            </h1>
+            <p class="hero-sub reveal">Nobody told your line.</p>
+            <p class="lede reveal">
+              SpareLink connects a stopped line to the part already sitting on a
+              nearby shelf. That could be another factory’s unused stock, a
+              dealer in Sitabuldi or a repair shop on Kamptee Road. It works
+              from the paper registers and spreadsheets people already keep.
+            </p>
+            <div class="hero-cta reveal">
+              <a class="btn btn-lg btn-signal" href="app.html"
+                >Run the urgent-bearing demo</a
+              >
+              <a class="btn btn-lg btn-ghost" href="#how"
+                >See how matching works</a
+              >
+            </div>
+          </div>
+          <aside
+            class="clock reveal"
+            aria-label="Example: a stopped line and what it costs"
+          >
+            <div class="clock-head">
+              <span class="lamp" aria-hidden="true"></span
+              ><span>LINE 3 · STOPPED</span
+              ><span class="clock-tag">example</span>
+            </div>
+            <div class="clock-body">
+              <p class="clock-label">Downtime since you opened this page</p>
+              <p class="clock-time" id="dt-time">00:00:00</p>
+              <p class="clock-label">Lost output so far</p>
+              <p class="clock-money" id="dt-cost">₹0</p>
+              <p class="clock-note">
+                At ₹2.3 lakh an hour, the assumed output of a mid-size
+                auto-components line. 16 operators are standing idle.
+              </p>
+              <p class="clock-label">
+                Need: SKF 6205-2RS deep-groove bearing × 4
+              </p>
+              <ul class="clock-found">
+                <li>
+                  <span class="kmc">3.9 km</span
+                  ><span
+                    >Navbharat Castings, Butibori · factory store · 6
+                    unused</span
+                  >
+                </li>
+                <li>
+                  <span class="kmc">6.4 km</span
+                  ><span
+                    >Bharat Bearings, Sitabuldi · dealer · 48 in stock</span
+                  >
+                </li>
+                <li>
+                  <span class="kmc">11.2 km</span
+                  ><span>Vidarbha Industrial, Hingna · NTN equivalent</span>
+                </li>
+              </ul>
+              <p class="clock-foot">
+                Simulated Nagpur stock. The search, matching and request flow in
+                the demo really run.
+              </p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- PROBLEM -->
+      <section class="section" id="problem">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="eyebrow">The problem</span>
+            <h2>
+              Spare-part discovery in Nagpur is still a phone-call lottery
+            </h2>
+            <p class="lede">
+              A 600-rupee bearing can idle a line worth lakhs per hour. Today a
+              maintenance engineer calls 6–8 dealers from a paper diary, drives
+              to Sitabuldi, and settles for whatever is on the shelf.
+            </p>
+          </div>
+          <div class="grid-3">
+            <article class="card problem-card">
+              <span class="num">01 / VISIBILITY</span>
+              <h3>Nobody knows who has what</h3>
+              <p>
+                Stock lives in WhatsApp messages and notebooks. A part sitting 4
+                km away in Butibori is invisible to the plant that needs it now.
+              </p>
+            </article>
+            <article class="card problem-card">
+              <span class="num">02 / SPEED</span>
+              <h3>Chasing beats searching</h3>
+              <p>
+                Maintenance leads spend the first shift making calls. Half the
+                numbers are wrong, closed, or quote a 5-day lead time you cannot
+                accept.
+              </p>
+            </article>
+            <article class="card problem-card">
+              <span class="num">03 / FITMENT RISK</span>
+              <h3>“Same size” is not the same part</h3>
+              <p>
+                6205, 6205-2RS, 6205-ZZ, 6305 — a 1.5 mm difference in width or
+                section grounds the machine again during installation.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- SOLUTION -->
+      <section class="section section-alt" id="how">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="eyebrow">The solution</span>
+            <h2>One search bar across the city's spare-part network</h2>
+            <p class="lede">
+              SpareLink AI reads the requirement the way an experienced
+              store-keeper would: it extracts the part category, model code,
+              dimensions, brand, quantity and urgency — then ranks what is
+              actually available nearby.
+            </p>
+          </div>
+          <div class="disclaimer" style="max-width: 680px; margin: 0 0 1.8rem">
+            <span
+              ><b>Demo data notice.</b> All suppliers, stock levels and prices
+              in this build are simulated for the Nagpur region. Nothing shown
+              is live verified inventory. The matching engine, database,
+              workflows and dashboards are real and fully functional.</span
+            >
+          </div>
+          <div class="btn-row" style="margin: 0 0 2.2rem">
+            <a class="btn" href="app.html">Run the demo flow</a>
+            <a class="btn btn-ghost" href="#features">Platform features</a>
+          </div>
+
+          <div class="roadmap" id="roadmap">
+            <div
+              class="roadmap-rail"
+              role="tablist"
+              aria-label="How it works steps"
+            >
+              <button
+                class="rm-node is-done"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                data-step="0"
+                aria-label="Step 1: Describe it or upload a photo"
+              >
+                <span class="rm-dot"></span
+                ><span class="rm-node-label">Describe it</span>
+              </button>
+              <span class="rm-track"
+                ><span class="rm-fill" style="width: 0%"></span
+              ></span>
+              <button
+                class="rm-node"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-step="1"
+                aria-label="Step 2: AI extracts the requirement"
+              >
+                <span class="rm-dot"></span
+                ><span class="rm-node-label">AI extracts</span>
+              </button>
+              <span class="rm-track"
+                ><span class="rm-fill" style="width: 0%"></span
+              ></span>
+              <button
+                class="rm-node"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-step="2"
+                aria-label="Step 3: Exact vs alternative matching"
+              >
+                <span class="rm-dot"></span
+                ><span class="rm-node-label">Exact vs alt</span>
+              </button>
+              <span class="rm-track"
+                ><span class="rm-fill" style="width: 0%"></span
+              ></span>
+              <button
+                class="rm-node"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-step="3"
+                aria-label="Step 4: Compare, then enquire"
+              >
+                <span class="rm-dot"></span
+                ><span class="rm-node-label">Compare &amp; enquire</span>
+              </button>
+              <span class="rm-track"
+                ><span class="rm-fill" style="width: 0%"></span
+              ></span>
+              <button
+                class="rm-node"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-step="4"
+                aria-label="Step 5: Supplier sees it instantly"
+              >
+                <span class="rm-dot"></span
+                ><span class="rm-node-label">Supplier notified</span>
+              </button>
+            </div>
+
+            <div class="rm-panel card" id="rm-panel">
+              <div class="rm-kicker">
+                <span class="rm-count" id="rm-count">01 / 05</span
+                ><span class="chip chip-blue" id="rm-tag">Input</span>
+              </div>
+              <h3 id="rm-title">Describe it, or upload a photo</h3>
+              <p id="rm-body">
+                “Bearing for conveyor gearbox, 25 mm bore, urgent” — or drop a
+                photo of the failed part / nameplate.
+              </p>
+              <div class="rm-progress">
+                <div class="rm-progress-bar" id="rm-progress-bar"></div>
+              </div>
+              <div class="rm-controls">
+                <button
+                  class="btn btn-sm btn-ghost"
+                  id="rm-prev"
+                  type="button"
+                  aria-label="Previous step"
+                >
+                  ← Prev
+                </button>
+                <button
+                  class="btn btn-sm btn-ghost"
+                  id="rm-next"
+                  type="button"
+                  aria-label="Next step"
+                >
+                  Next
+                </button>
+                <button
+                  class="btn btn-sm btn-ghost"
+                  id="rm-pause"
+                  type="button"
+                  aria-label="Pause auto-rotation"
+                >
+                  Pause
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURES -->
+      <section class="section" id="features">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="eyebrow">Platform</span>
+            <h2>What is actually built in this MVP</h2>
+            <p class="lede">
+              Everything below is functional in the running app — no mock
+              screens. Flip through the deck or page through it.
+            </p>
+          </div>
+
+          <div class="deck" id="feature-deck">
+            <div class="deck-table" id="deck-cards">
+              <article class="card deck-card" data-suit="blue">
+                <span class="deck-corner tl">AI</span
+                ><span class="deck-corner br">AI</span>
+                <span class="deck-suit" aria-hidden="true">✦</span>
+                <h3>Requirement extraction</h3>
+                <p>
+                  Parses free-form text or an image into structured fields:
+                  category, model code, bore/OD, brand, quantity, urgency and
+                  area — with a confidence score.
+                </p>
+                <span class="deck-foot">Search</span>
+              </article>
+              <article class="card deck-card" data-suit="green">
+                <span class="deck-corner tl">◎</span
+                ><span class="deck-corner br">◎</span>
+                <span class="deck-suit" aria-hidden="true">◎</span>
+                <h3>Explainable matching</h3>
+                <p>
+                  Weighted scoring on model code, fitment family, dimensions,
+                  keywords, stock and distance. Every result carries its reasons
+                  and cautions.
+                </p>
+                <span class="deck-foot">Matching</span>
+              </article>
+              <article class="card deck-card" data-suit="amber">
+                <span class="deck-corner tl">⌖</span
+                ><span class="deck-corner br">⌖</span>
+                <span class="deck-suit" aria-hidden="true">⌖</span>
+                <h3>Nagpur proximity map</h3>
+                <p>
+                  Interactive map of the industrial corridors — Butibori,
+                  Hingna, MIHAN, Kalmeshwar and the Sitabuldi market — with
+                  distance-aware ranking.
+                </p>
+                <span class="deck-foot">Network</span>
+              </article>
+              <article class="card deck-card" data-suit="red">
+                <span class="deck-corner tl">⚡</span
+                ><span class="deck-corner br">⚡</span>
+                <span class="deck-suit" aria-hidden="true">⚡</span>
+                <h3>Urgent sourcing requests</h3>
+                <p>
+                  Priority (critical / urgent / standard), quantity, needed-by
+                  and target supplier. Tracked from open → responded → quoted →
+                  fulfilled.
+                </p>
+                <span class="deck-foot">Requests</span>
+              </article>
+              <article class="card deck-card" data-suit="blue">
+                <span class="deck-corner tl">▤</span
+                ><span class="deck-corner br">▤</span>
+                <span class="deck-suit" aria-hidden="true">▤</span>
+                <h3>Supplier inventory desk</h3>
+                <p>
+                  Suppliers add, edit and retire their own part lines, adjust
+                  stock and see live incoming enquiries with quote responses.
+                </p>
+                <span class="deck-foot">Supplier</span>
+              </article>
+              <article class="card deck-card" data-suit="green">
+                <span class="deck-corner tl">◔</span
+                ><span class="deck-corner br">◔</span>
+                <span class="deck-suit" aria-hidden="true">◔</span>
+                <h3>Admin oversight</h3>
+                <p>
+                  Network health: accounts, suppliers, inventory value, request
+                  funnel, top searched parts and enquiry delivery status.
+                </p>
+                <span class="deck-foot">Admin</span>
+              </article>
+            </div>
+
+            <div class="deck-controls">
+              <button
+                class="btn btn-sm btn-ghost"
+                id="deck-prev"
+                type="button"
+                aria-label="Previous cards"
+              >
+                ← Prev
+              </button>
+              <div
+                class="deck-dots"
+                id="deck-dots"
+                role="tablist"
+                aria-label="Card pages"
+              ></div>
+              <button
+                class="btn btn-sm btn-ghost"
+                id="deck-next"
+                type="button"
+                aria-label="Next cards"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DEMO ACCESS -->
+      <section class="section section-alt" id="demo">
+        <div class="wrap">
+          <div class="cta-band">
+            <div style="position: relative">
+              <h2>Run the full demo flow now</h2>
+              <p>
+                Search for an urgent bearing, compare nearby suppliers, send a
+                request and see it arrive in the supplier inbox. Three demo
+                roles are pre-seeded.
+              </p>
+            </div>
+            <div class="btn-row" style="position: relative">
+              <a class="btn btn-lg" href="app.html">Enter as factory</a>
+              <a
+                class="btn btn-lg btn-ghost"
+                style="background: #fff"
+                href="app.html#/login"
+                >Choose a role</a
+              >
+            </div>
+          </div>
+          <div class="grid-3" style="margin-top: 1.5rem">
+            <div class="card">
+              <span class="eyebrow" style="margin-bottom: 0.3rem">Factory</span>
+              <h3 style="margin-bottom: 0.2rem">
+                Suryodaya Precision Components
+              </h3>
+              <p class="small muted" style="margin-bottom: 0.5rem">
+                Maintenance engineer view — search, compare, raise requests.
+              </p>
+              <span class="chip chip-outline mono"
+                >factory@demo.in / demo1234</span
+              >
+            </div>
+            <div class="card">
+              <span class="eyebrow" style="margin-bottom: 0.3rem"
+                >Supplier</span
+              >
+              <h3 style="margin-bottom: 0.2rem">
+                Bharat Bearings &amp; Transmission
+              </h3>
+              <p class="small muted" style="margin-bottom: 0.5rem">
+                Inventory desk, incoming enquiries, quotes.
+              </p>
+              <span class="chip chip-outline mono"
+                >supplier@demo.in / demo1234</span
+              >
+            </div>
+            <div class="card">
+              <span class="eyebrow" style="margin-bottom: 0.3rem">Admin</span>
+              <h3 style="margin-bottom: 0.2rem">SpareLink network admin</h3>
+              <p class="small muted" style="margin-bottom: 0.5rem">
+                Network health, demand signals, delivery status.
+              </p>
+              <span class="chip chip-outline mono"
+                >admin@demo.in / demo1234</span
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <div>
+          <strong style="color: var(--ink)">SpareLink AI</strong> — hackathon
+          MVP. Simulated Nagpur inventory; not live verified stock.
+        </div>
+        <nav aria-label="Footer">
+          <a href="app.html">App</a>
+          <a href="app.html#/login">Demo logins</a>
+          <a href="README.md">README</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script>
+      /* rotating roadmap + feature card deck (landing page only) */
+      (function () {
+        var reduced =
+          window.matchMedia &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        /* ---- roadmap ---- */
+        var STEPS = [
+          {
+            tag: "Input",
+            title: "Describe it, or upload a photo",
+            body: "\u201CBearing for conveyor gearbox, 25 mm bore, urgent\u201D \u2014 or drop a photo of the failed part / nameplate.",
+          },
+          {
+            tag: "AI scan",
+            title: "AI extracts the requirement",
+            body: "Category, model code, bore/OD, brand, quantity and priority are surfaced so you can confirm before searching.",
+          },
+          {
+            tag: "Matching",
+            title: "Exact vs alternative, never blurred",
+            body: "Exact matches are separated from potential alternatives. Every card states why it matched and what to verify.",
+          },
+          {
+            tag: "Action",
+            title: "Compare, then enquire in one click",
+            body: "Price, stock, distance, lead time and response time side by side. Send a priority-tagged sourcing request.",
+          },
+          {
+            tag: "Handoff",
+            title: "The supplier sees it instantly",
+            body: "The enquiry lands in the supplier\u2019s dashboard and notification tray \u2014 switch logins in the demo to see the other side.",
+          },
+        ];
+        var INTERVAL = 5200;
+
+        function initRoadmap() {
+          var root = document.getElementById("roadmap");
+          if (!root) return;
+          var nodes = Array.prototype.slice.call(
+            root.querySelectorAll(".rm-node"),
+          );
+          var fills = Array.prototype.slice.call(
+            root.querySelectorAll(".rm-fill"),
+          );
+          var panel = root.querySelector("#rm-panel");
+          var count = root.querySelector("#rm-count");
+          var tag = root.querySelector("#rm-tag");
+          var title = root.querySelector("#rm-title");
+          var body = root.querySelector("#rm-body");
+          var bar = root.querySelector("#rm-progress-bar");
+          var pauseBtn = root.querySelector("#rm-pause");
+          var cur = 0,
+            timer = null,
+            paused = false;
+
+          function paint() {
+            nodes.forEach(function (n, i) {
+              n.classList.toggle("is-done", i <= cur);
+              n.setAttribute("aria-selected", i === cur ? "true" : "false");
+            });
+            fills.forEach(function (f, i) {
+              f.style.width = i < cur ? "100%" : "0%";
+            });
+            var s = STEPS[cur];
+            count.textContent = "0" + (cur + 1) + " / 0" + STEPS.length;
+            tag.textContent = s.tag;
+            title.textContent = s.title;
+            body.textContent = s.body;
+            if (!reduced) {
+              panel.classList.remove("rm-swap");
+              void panel.offsetWidth;
+              panel.classList.add("rm-swap");
+            }
+            restartBar();
+          }
+
+          function restartBar() {
+            if (!bar) return;
+            bar.style.transition = "none";
+            bar.style.width = "0%";
+            if (paused || reduced) return;
+            void bar.offsetWidth;
+            bar.style.transition = "width " + INTERVAL + "ms linear";
+            bar.style.width = "100%";
+          }
+
+          function go(i) {
+            cur = (i + STEPS.length) % STEPS.length;
+            paint();
+            restart();
+          }
+
+          function restart() {
+            if (timer) clearInterval(timer);
+            if (paused || reduced) return;
+            timer = setInterval(function () {
+              go(cur + 1);
+            }, INTERVAL);
+          }
+
+          nodes.forEach(function (n) {
+            n.addEventListener("click", function () {
+              go(parseInt(n.getAttribute("data-step"), 10) || 0);
+            });
+          });
+          root.querySelector("#rm-prev").addEventListener("click", function () {
+            go(cur - 1);
+          });
+          root.querySelector("#rm-next").addEventListener("click", function () {
+            go(cur + 1);
+          });
+          pauseBtn.addEventListener("click", function () {
+            paused = !paused;
+            pauseBtn.textContent = paused ? "Resume" : "Pause";
+            if (paused) {
+              bar.style.transition = "none";
+              bar.style.width = "0%";
+            }
+            restart();
+          });
+
+          /* rotate only while the section is on screen */
+          if ("IntersectionObserver" in window) {
+            var visible = false;
+            new IntersectionObserver(
+              function (entries) {
+                visible = entries[0].isIntersecting;
+                if (visible) {
+                  restart();
+                  restartBar();
+                } else if (timer) {
+                  clearInterval(timer);
+                  timer = null;
+                }
+              },
+              { threshold: 0.25 },
+            ).observe(root);
+          } else {
+            restart();
+          }
+
+          paint();
+        }
+
+        /* ---- card deck ---- */
+        function initDeck() {
+          var deck = document.getElementById("feature-deck");
+          if (!deck) return;
+          var table = deck.querySelector("#deck-cards");
+          var cards = Array.prototype.slice.call(table.children);
+          var dotsWrap = deck.querySelector("#deck-dots");
+          var page = 0;
+
+          function perPage() {
+            var w = window.innerWidth || 1024;
+            return w <= 680 ? 1 : w <= 980 ? 2 : 3;
+          }
+
+          function pageCount() {
+            return Math.ceil(cards.length / perPage());
+          }
+
+          function paint() {
+            var pp = perPage(),
+              pc = pageCount();
+            page = Math.min(page, pc - 1);
+            cards.forEach(function (c, i) {
+              c.classList.toggle(
+                "deck-page-hidden",
+                Math.floor(i / pp) !== page,
+              );
+            });
+            dotsWrap.innerHTML = "";
+            for (var i = 0; i < pc; i++) {
+              var d = document.createElement("button");
+              d.type = "button";
+              d.className = "deck-dot" + (i === page ? " is-on" : "");
+              d.setAttribute("aria-label", "Go to card page " + (i + 1));
+              (function (p) {
+                d.addEventListener("click", function () {
+                  page = p;
+                  paint();
+                });
+              })(i);
+              dotsWrap.appendChild(d);
+            }
+          }
+
+          deck
+            .querySelector("#deck-prev")
+            .addEventListener("click", function () {
+              page = (page - 1 + pageCount()) % pageCount();
+              paint();
+            });
+          deck
+            .querySelector("#deck-next")
+            .addEventListener("click", function () {
+              page = (page + 1) % pageCount();
+              paint();
+            });
+
+          var t = null;
+          window.addEventListener("resize", function () {
+            clearTimeout(t);
+            t = setTimeout(paint, 150);
+          });
+
+          paint();
+        }
+
+        function boot() {
+          initRoadmap();
+          initDeck();
+        }
+        if (document.readyState === "loading")
+          document.addEventListener("DOMContentLoaded", boot);
+        else boot();
+      })();
+    </script>
+    <script>
+      (function () {
+        var t0 = Date.now(),
+          tEl = document.getElementById("dt-time"),
+          cEl = document.getElementById("dt-cost");
+        function pad(n) {
+          return (n < 10 ? "0" : "") + n;
+        }
+        function tick() {
+          var s = Math.floor((Date.now() - t0) / 1000);
+          tEl.textContent =
+            pad(Math.floor(s / 3600)) +
+            ":" +
+            pad(Math.floor(s / 60) % 60) +
+            ":" +
+            pad(s % 60);
+          cEl.textContent =
+            "₹" +
+            new Intl.NumberFormat("en-IN").format(
+              Math.round((s * 230000) / 3600),
+            );
+        }
+        tick();
+        setInterval(tick, 1000);
+        document.querySelectorAll(".reveal").forEach(function (e) {
+          requestAnimationFrame(function () {
+            e.classList.add("in");
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>
