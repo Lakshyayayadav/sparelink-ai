@@ -117,7 +117,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .disclaimer { display: flex; gap: .7rem; align-items: flex-start; background: var(--amber-bg); border: 1px solid #dcc78f; border-left: 3px solid var(--amber); color: #5e430c; border-radius: var(--radius-sm); padding: .75rem 1rem; font-size: .82rem; }
 .disclaimer b { color: #3f2c05; }
 .cta-band { background: var(--ink); color: #fff; border-radius: 20px; padding: 3rem; display: flex; justify-content: space-between; align-items: center; gap: 2rem; flex-wrap: wrap; position: relative; overflow: hidden; }
-.cta-band::after { content: ''; position: absolute; width: 420px; height: 420px; right: -120px; bottom: -220px; background: linear-gradient(transparent, transparent); }
+.cta-band::after { content: ''; position: absolute; width: 420px; height: 420px; right: -120px; bottom: -220px; background: linear-gradient(transparent, transparent); pointer-events: none; }
 .cta-band h2 { color: #fff; margin-bottom: .4rem; }
 .cta-band p { color: #d9d2c2; margin: 0; max-width: 52ch; }
 .site-footer { padding: 2.5rem 0; font-size: .84rem; color: var(--muted); }

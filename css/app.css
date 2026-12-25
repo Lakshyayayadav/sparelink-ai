@@ -3,7 +3,7 @@
 /* ---------- auth screen ---------- */
 .auth-wrap { min-height: 100vh; display: grid; grid-template-columns: 1.05fr .95fr; }
 .auth-aside { background: var(--ink); color: #fff; padding: 3rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
-.auth-aside::after { content: ''; position: absolute; width: 560px; height: 560px; right: -220px; top: -160px; background: linear-gradient(transparent, transparent); }
+.auth-aside::after { content: ''; position: absolute; width: 560px; height: 560px; right: -220px; top: -160px; background: linear-gradient(transparent, transparent); pointer-events: none; }
 .auth-aside h2 { color: #fff; font-size: 1.9rem; position: relative; }
 .auth-aside p { color: #d9d2c2; position: relative; }
 .auth-aside .brand { color: #fff; position: relative; }
@@ -89,11 +89,11 @@
 
 /* ---------- search hero ---------- */
 .search-hero { background: linear-gradient(165deg, #1d1b18, #2a2723 55%, #2a2723); border-radius: 18px; padding: 1.5rem; color: #fff; position: relative; overflow: hidden; box-shadow: var(--shadow-md); }
-.search-hero::after { content: ''; position: absolute; width: 440px; height: 440px; right: -140px; top: -220px; background: linear-gradient(transparent, transparent); }
+.search-hero::after { content: ''; position: absolute; width: 440px; height: 440px; right: -140px; top: -220px; background: linear-gradient(transparent, transparent); pointer-events: none; }
 .search-hero h2 { color: #fff; font-size: 1.35rem; position: relative; }
 .search-hero p { color: #d9d2c2; font-size: .86rem; position: relative; margin-bottom: 1rem; }
 .search-box { position: relative; display: flex; gap: .5rem; background: #fff; border-radius: 12px; padding: .35rem; box-shadow: var(--shadow-md); }
-.search-box textarea { flex: 1; border: 0; resize: none; padding: .55rem .7rem; font-size: .94rem; border-radius: 8px; min-height: 46px; max-height: 140px; }
+.search-box textarea { flex: 1; border: 0; color: var(--ink); resize: none; padding: .55rem .7rem; font-size: .94rem; border-radius: 8px; min-height: 46px; max-height: 140px; }
 .search-box textarea:focus { outline: none; }
 .search-modes { display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .8rem; position: relative; }
 .mode-btn { border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); color: #f3f0e8; border-radius: 8px; padding: .34rem .7rem; font-size: .78rem; font-weight: 600; cursor: pointer; display: inline-flex; gap: .35rem; align-items: center; transition: all .15s; }
