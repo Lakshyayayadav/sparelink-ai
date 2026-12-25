@@ -68,7 +68,7 @@ window.SL = window.SL || {};
   }
 
   /* ---------- geo map ---------- */
-  const BOUNDS = { minLat: 20.98, maxLat: 21.30, minLng: 78.83, maxLng: 79.17 };
+  const BOUNDS = { minLat: 20.90, maxLat: 21.30, minLng: 78.83, maxLng: 79.17 };
   function project(lat, lng, w, h) {
     const x = ((lng - BOUNDS.minLng) / (BOUNDS.maxLng - BOUNDS.minLng)) * w;
     const y = ((BOUNDS.maxLat - lat) / (BOUNDS.maxLat - BOUNDS.minLat)) * h;

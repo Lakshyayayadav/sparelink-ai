@@ -10,6 +10,7 @@ window.SL = window.SL || {};
 
   const SESSION_KEY = 'sl_session_v2';
   const TABLE_PREFIX = 'sl_table_v2_';
+  const SEEDED_KEY = 'sl_seeded_v2';
   const cache = {};
   const listeners = [];
 
@@ -39,11 +40,28 @@ window.SL = window.SL || {};
       );
     });
 
-    const limit = Math.max(1, Number(p.limit || 200));
-    const page = Math.max(1, Number(p.page || 1));
-    rows = rows.slice((page - 1) * limit, page * limit);
+    // rows are stored oldest first, so an unasked-for cap would hide the newest ones
+    if (p.limit) {
+      const limit = Math.max(1, Number(p.limit));
+      const page = Math.max(1, Number(p.page || 1));
+      rows = rows.slice((page - 1) * limit, page * limit);
+    }
     cache[table] = rows;
     return rows;
+  }
+
+  // Re-read what another tab may have written. True when something changed.
+  async function refresh() {
+    let changed = false;
+    for (const table of Object.values(T)) {
+      const before = JSON.stringify(cache[table] || []);
+      if (JSON.stringify(await list(table)) !== before) changed = true;
+    }
+    return changed;
+  }
+
+  function markSeeded() {
+    try { localStorage.setItem(SEEDED_KEY, '1'); } catch (e) {}
   }
 
   async function create(table, row) {
@@ -116,7 +134,11 @@ window.SL = window.SL || {};
       existingAcc.length >= seed.DEMO_ACCOUNTS.length + seed.SUPPLIERS.length &&
       existingReq.length > 0;
 
-    if (hasEverything) return false;
+    // once seeded, a missing part is one the supplier deleted: do not bring it back
+    const seededBefore = localStorage.getItem(SEEDED_KEY) === '1' &&
+      existingSup.length > 0 && existingAcc.length > 0;
+
+    if (hasEverything || seededBefore) { markSeeded(); return false; }
 
     onProgress && onProgress('Preparing simulated supplier network…');
 
@@ -326,6 +348,7 @@ window.SL = window.SL || {};
       }
     }
 
+    markSeeded();
     return added > 0;
   }
 
@@ -409,7 +432,7 @@ window.SL = window.SL || {};
   }
 
   window.SL.db = {
-    T, list, create, patch, remove, uid, hash,
+    T, list, refresh, create, patch, remove, uid, hash,
     seedIfNeeded, session, setSession, clearSession,
     login, ensureSupplierProfile, currentAccount, subscribe, notify,
     getCache: () => cache,

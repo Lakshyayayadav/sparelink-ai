@@ -33,11 +33,12 @@ window.SL = window.SL || {};
   CAT_WORDS.forEach((p) => p[1].forEach((w) => w.split(/[\s-]+/).forEach((t) => { if (t.length > 2) CAT_TOKENS.add(t); })));
 
   const URGENCY = [
-    ['critical', ['line stopped', 'line down', 'line is down', 'shutdown', 'breakdown', 'seized', 'production stopped', 'immediately', 'right now', 'today itself', 'emergency', 'critical', 'shut down']],
+    ['critical', ['line stopped', 'line is stopped', 'line has stopped', 'line down', 'line is down', 'shutdown', 'breakdown', 'seized', 'production stopped', 'immediately', 'right now', 'today itself', 'emergency', 'critical', 'shut down']],
     ['urgent', ['urgent', 'urgently', 'asap', 'today', 'within 24', 'tomorrow morning', 'quickly', 'fast', 'priority']]
   ];
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase(); }
+  function esc(s) { return window.SL.ui.esc(s); }
   function alnum(s) { return norm(s).replace(/[^a-z0-9]/g, ''); }
   function ui0(n) { return new Intl.NumberFormat('en-IN').format(Number(n) || 0); }
   function tokens(s) {
@@ -68,7 +69,9 @@ window.SL = window.SL || {};
   /* ---------------- which part is being asked for ---------------- */
   // Last category word in a phrase: "conveyor gearbox bearing" is a bearing,
   // "oil seal" is a seal. On a tie the longer, more specific term wins.
-  function lastCategory(phrase) {
+  // "sealed", "coil" and "those" only contain a category word (seal, oil, hose), so blank them.
+  function lastCategory(text) {
+    const phrase = text.replace(/\b(?:(?:un)?sealed|[a-z]+oil[a-z]*|those|whose)\b/g, (m) => ' '.repeat(m.length));
     let cat = '', end = -1, len = 0;
     CAT_WORDS.forEach(function (pair) {
       pair[1].forEach(function (w) {
@@ -146,13 +149,16 @@ window.SL = window.SL || {};
 
     // model numbers: alphanumeric part codes
     const modelCands = [];
-    tokens(raw).forEach(function (t) {
+    // "6205 2RS" is one code; on its own, 2RS is a seal type shared by every size
+    const coded = raw.replace(/\b([2-7]\d{3,4})\s+(2rs[a-z0-9]*|zz|2z|ek)\b/gi, '$1-$2');
+    tokens(coded).forEach(function (t) {
       const clean = t.replace(/^[.,;:()]+|[.,;:()]+$/g, '');
       if (!clean || clean.length < 3) return;
       if (!/\d/.test(clean)) return;
       if (/^\d{1,4}$/.test(clean)) return; // pure small numbers are usually quantities/dims
       if (STOP.has(clean)) return;
-      if (/^\d+(mm|kg|hp|kw|a|v|bar|rpm|m)$/i.test(clean)) return;
+      if (/^\d+(\.\d+)?-?(mm|cm|kg|hp|kw|a|v|vdc|vac|hz|bar|rpm|m|inch|phase|pole|cc|ply|nos|pcs|units?|hrs?|hours?|days?)$/i.test(clean)) return;
+      if (/^(2rs[a-z0-9]*|2z)$/i.test(clean)) return;
       modelCands.push(clean);
     });
     // keep full codes first (e.g. 6205-2rs1 before 6205)
@@ -185,10 +191,11 @@ window.SL = window.SL || {};
     if (hint && hint.quantity) req.quantity = Math.max(1, parseInt(hint.quantity, 10) || 1);
     if (hint && hint.unit) req.unit = hint.unit;
 
-    // priority
+    // priority ("fastener" must not read as "fast")
+    const urgencyText = lower.replace(/\bfasten\w*/g, ' ');
     URGENCY.forEach(function (pair) {
       pair[1].forEach(function (w) {
-        if (lower.indexOf(w) > -1 && req.priority !== 'critical') req.priority = pair[0];
+        if (urgencyText.indexOf(w) > -1 && req.priority !== 'critical') req.priority = pair[0];
       });
     });
     if (hint && hint.priority) req.priority = hint.priority;
@@ -240,6 +247,34 @@ window.SL = window.SL || {};
     return m ? m[1] : a;
   }
 
+  /* rubber-sealed (6205-2RS) and metal-shielded (6205-ZZ) bearings are different parts */
+  function sealOf(code) {
+    const a = alnum(code);
+    if (/^\d{4,5}.*(rs|ddu|llu)/.test(a)) return 'rubber-sealed';
+    if (/^\d{4,5}.*(zz|2z)/.test(a)) return 'metal-shielded';
+    return '';
+  }
+
+  /* "1/2 inch" or "2 inch"; blank when absent or part of a mixed number such as 1 1/2 */
+  function inchOf(text) {
+    const m = /(?:^|[^\d\/.])(\d+\/\d+|\d+(?:\.\d+)?)\s*(?:inch|")/i.exec(text);
+    if (!m || /\d\s*$/.test(text.slice(0, m.index + 1))) return '';
+    return m[1];
+  }
+
+  /* a bare model number names no category, so take it from the listing with that code */
+  function categoryOfModel(models, inventory) {
+    const live = (inventory || []).filter((i) => (!i.status || i.status === 'active') && alnum(i.model_no));
+    for (const m of models) {
+      const ma = alnum(m);
+      if (ma.length < 3) continue;
+      const hit = live.find((i) => alnum(i.model_no) === ma)
+        || (ma.length > 3 && live.find((i) => alnum(i.model_no).indexOf(ma) === 0));
+      if (hit) return hit.category;
+    }
+    return '';
+  }
+
   /* power rating (HP) + rpm pulled out of a listing or a requirement */
   function powerOf(text) {
     const t = norm(text);
@@ -263,7 +298,7 @@ window.SL = window.SL || {};
   function scoreItem(req, it) {
     const reasons = [];
     const cautions = [];
-    let modelExact = false, modelFamilial = false, catMatch = false, brandMatch = false;
+    let modelExact = false, modelFamilial = false, codeInName = false, catMatch = false, brandMatch = false;
 
     const hay = norm([it.part_name, it.model_no, it.brand, it.category, it.specs, it.keywords, it.description].join(' '));
     const hayTokens = new Set(tokens(hay));
@@ -274,28 +309,37 @@ window.SL = window.SL || {};
 
     // ---- model / part code
     const itAlnum = alnum(it.model_no);
+    const nameTokens = new Set(tokens(it.part_name));
     req.models.forEach(function (m) {
       const ma = alnum(m);
       if (!ma || ma.length < 3) return;
       if (ma === itAlnum || ma === alnum(it.part_name)) modelExact = true;
-      else if (itAlnum.indexOf(ma) > -1 || ma.indexOf(itAlnum) > -1) modelFamilial = true;
+      else if (itAlnum.indexOf(ma) > -1 || (itAlnum.length > 2 && ma.indexOf(itAlnum) > -1)) modelFamilial = true;
       else if (modelFamily(m) && modelFamily(m) === modelFamily(it.model_no)) modelFamilial = true;
+      else if (nameTokens.has(norm(m))) codeInName = true;
     });
+    const wantSeal = req.models.map(sealOf).find(Boolean) || '', hasSeal = sealOf(it.model_no);
+    const sealDiffers = !modelExact && modelFamilial && !!wantSeal && !!hasSeal && wantSeal !== hasSeal;
     // bearing size code (6205) implied by the model itself
-    if (modelExact) reasons.push('Part code <b>' + it.model_no + '</b> matches the requirement.');
-    else if (modelFamilial) reasons.push('Same model family (<b>' + it.model_no + '</b>) — usually interchangeable fitment.');
+    if (modelExact) reasons.push('Part code <b>' + esc(it.model_no) + '</b> matches the requirement.');
+    else if (sealDiffers) {
+      reasons.push('Same bearing size (<b>' + esc(it.model_no) + '</b>).');
+      cautions.push('This one is ' + hasSeal + ', you asked for ' + wantSeal + '.');
+    }
+    else if (modelFamilial) reasons.push('Same model family (<b>' + esc(it.model_no) + '</b>) — usually interchangeable fitment.');
+    else if (codeInName) reasons.push('The code you gave appears in the listing name.');
 
     // ---- brand
     if (req.brand && norm(it.brand) === norm(req.brand)) {
       brandMatch = true;
-      reasons.push('Requested brand <b>' + it.brand + '</b>.');
+      reasons.push('Requested brand <b>' + esc(it.brand) + '</b>.');
     } else if (req.brand) {
       cautions.push('Brand is ' + it.brand + ', not ' + req.brand + '.');
     }
 
     // ---- dimensions
     const id = itemDims(it);
-    let dimMatched = 0, dimTotal = 0, mismatch = 0;
+    let dimMatched = 0, dimTotal = 0, mismatch = sealDiffers ? 1 : 0;
     ['bore', 'od'].forEach(function (k) {
       if (!req.dims[k]) return;
       dimTotal++;
@@ -306,6 +350,13 @@ window.SL = window.SL || {};
       reasons.push('Dimensions confirmed (' + Object.keys(req.dims).filter((k) => req.dims[k]).map(function (k) {
         return (k === 'bore' ? 'bore ' : 'OD ') + req.dims[k] + ' mm';
       }).join(', ') + ').');
+    }
+
+    // ---- inch sizes (hoses, gaskets): a 3/4 inch hose does not replace a 1/2 inch one
+    const wantInch = inchOf(req.raw || ''), hasInch = inchOf((it.part_name || '') + ' ' + (it.specs || ''));
+    if (wantInch && hasInch) {
+      if (wantInch === hasInch) reasons.push('Size matches (' + hasInch + ' inch).');
+      else { mismatch++; cautions.push('Size is ' + hasInch + ' inch, not ' + wantInch + ' inch.'); }
     }
 
     // ---- power rating (motors)
@@ -340,15 +391,15 @@ window.SL = window.SL || {};
     // ---- classification
     let kind = 'alternative';
     if (modelExact) kind = 'exact';
-    else if (modelFamilial && !mismatch) kind = 'exact';
+    else if ((modelFamilial || codeInName) && !mismatch) kind = 'exact';
     else if (!req.models.length && powerTotal && powerMatched === powerTotal && !mismatch) kind = 'exact';
-    else if (!req.models.length && !powerTotal && dimTotal && dimMatched === dimTotal && coverage >= 0.55) kind = 'exact';
-    else if (!req.models.length && !powerTotal && !dimTotal && coverage >= 0.8) kind = 'exact';
+    else if (!req.models.length && !powerTotal && dimTotal && dimMatched === dimTotal && !mismatch && coverage >= 0.55) kind = 'exact';
+    else if (!req.models.length && !powerTotal && !dimTotal && !mismatch && coverage >= 0.8) kind = 'exact';
 
     // ---- confidence (spread within each class)
     let raw = 0.34 + 0.2;                      // category gate passed
     if (modelExact) raw += 0.34;
-    else if (modelFamilial) raw += 0.17;
+    else if (modelFamilial || codeInName) raw += 0.17;
     if (brandMatch) raw += 0.05;
     if (dimTotal) raw += 0.1 * (dimMatched / dimTotal);
     if (powerTotal) raw += 0.08 * (powerMatched / powerTotal);
@@ -372,6 +423,7 @@ window.SL = window.SL || {};
 
 
   function match(req, inventory, suppliers, buyerArea) {
+    if (!req.category) req.category = categoryOfModel(req.models, inventory);
     const supById = {};
     (suppliers || []).forEach(function (s) { supById[s.id] = s; });
     const buyerGeo = ((window.SL_SEED || {}).AREA_GEO || {})[buyerArea] || { lat: 21.145, lng: 79.088 };
@@ -412,24 +464,24 @@ window.SL = window.SL || {};
     const n = results.exact.length, a = results.alternatives.length;
     const lines = [];
     if (!n && !a) {
-      return 'I could not find inventory matching "' + (req.raw || 'that part') + '". Try adding the part number, bore/OD size, brand, or quantity — or widen the radius and include refurbished stock.';
+      return 'I could not find inventory matching "' + esc(req.raw || 'that part') + '". Try adding the part number, bore/OD size, brand, or quantity — or widen the radius and include refurbished stock.';
     }
     const parts = [];
-    parts.push('Reading your request I identified ' + (req.category ? 'a <b>' + req.category.toLowerCase() + '</b> requirement' : 'an industrial spares requirement'));
-    if (req.models.length) parts.push('part code <b>' + req.models.slice(0, 2).join(' / ') + '</b>');
+    parts.push('Reading your request I identified ' + (req.category ? 'a <b>' + esc(req.category.toLowerCase()) + '</b> requirement' : 'an industrial spares requirement'));
+    if (req.models.length) parts.push('part code <b>' + esc(req.models.slice(0, 2).join(' / ')) + '</b>');
     if (req.dims.bore || req.dims.od) parts.push('size ' + [req.dims.bore ? 'bore ' + req.dims.bore + ' mm' : '', req.dims.od ? 'OD ' + req.dims.od + ' mm' : ''].filter(Boolean).join(', '));
-    if (req.brand) parts.push('brand <b>' + req.brand + '</b>');
+    if (req.brand) parts.push('brand <b>' + esc(req.brand) + '</b>');
     parts.push('quantity <b>' + req.quantity + '</b> ' + (req.unit || 'pcs'));
     lines.push(parts.join(', ') + '.');
     lines.push('I found <b>' + n + '</b> exact match' + (n === 1 ? '' : 'es') + ' and <b>' + a + '</b> potential alternative' + (a === 1 ? '' : 's') + ' within the Nagpur network.');
     if (n) {
-      const top = results.exact[0];
-      lines.push('Closest exact stock: <b>' + top.supplier.name + '</b>, ' + top.distance_km + ' km away, ' + (top.available_qty >= req.quantity ? 'full quantity available' : 'partial quantity') + ' at ' + money(top.item.price) + ' per ' + (top.item.unit || 'pcs') + '.');
+      const top = results.exact.slice().sort((x, y) => x.distance_km - y.distance_km)[0];
+      lines.push('Closest exact stock: <b>' + esc(top.supplier.name) + '</b>, ' + top.distance_km + ' km away, ' + (top.available_qty >= req.quantity ? 'full quantity available' : 'partial quantity') + ' at ' + money(top.item.price) + ' per ' + esc(top.item.unit || 'pcs') + '.');
     }
     if (a) {
       lines.push('Alternatives are listed separately — each one shows why it is similar and what to verify before ordering.');
     }
-    if (req.priority === 'critical') lines.push('Flagged as <b>critical</b>: I prioritised same-day pickup and nearest suppliers first.');
+    if (req.priority === 'critical') lines.push('Flagged as <b>critical</b>: check same-day pickup and the nearest suppliers first.');
     return lines.join(' ');
   }
 
@@ -438,10 +490,10 @@ window.SL = window.SL || {};
     const ex = results.exact[0];
     if (ex) {
       tips.push('Send enquiries to your top 2 exact matches simultaneously' + (ex.supplier.response_mins ? ' — in the demo network first responses typically land in ~' + ex.supplier.response_mins + ' minutes.' : '.'));
-      if (ex.distance_km != null && ex.distance_km < 12) tips.push(ex.supplier.name + ' is ' + ex.distance_km + ' km away — a same-day pickup avoids courier delay.');
+      if (ex.distance_km != null && ex.distance_km < 12) tips.push(esc(ex.supplier.name) + ' is ' + ex.distance_km + ' km away — a same-day pickup avoids courier delay.');
     }
     const alt = results.alternatives[0];
-    if (alt && alt.cautions.length) tips.push('For the alternative from ' + alt.supplier.name + ': ' + alt.cautions[0]);
+    if (alt && alt.cautions.length) tips.push('For the alternative from ' + esc(alt.supplier.name) + ': ' + esc(alt.cautions[0]));
     if (req.priority === 'critical') tips.push('For an unplanned stoppage, buy matching stock now and place the OEM part on a planned order to keep a spare on the shelf.');
     if (!tips.length) tips.push('Add the OEM part number and bore/OD dimensions to sharpen matching accuracy.');
     return tips;
