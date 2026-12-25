@@ -124,12 +124,12 @@ window.SL.state = {
   }
 
   /* ---------------- notifications ---------------- */
-  function notifList() {
+  function myNotifs() {
     const s = session();
     const all = db().notifications().slice().sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-    const rows = all.filter((n) => n.account_id === s.accountId || n.audience === 'all' || (s.role === 'admin' && n.audience === 'admin'));
-    return rows.slice(0, 12);
+    return all.filter((n) => n.account_id === s.accountId || n.audience === 'all' || (s.role === 'admin' && n.audience === 'admin'));
   }
+  function notifList() { return myNotifs().slice(0, 12); }
 
   function renderNotifPop() {
     const pop = document.getElementById('notif-pop');
@@ -157,7 +157,7 @@ window.SL.state = {
     });
     const all = document.getElementById('mark-all-read');
     if (all) all.addEventListener('click', async () => {
-      const unread = notifList().filter((n) => !n.read);
+      const unread = myNotifs().filter((n) => !n.read);
       for (const n of unread) { try { await db().patch('notifications', n.id, { read: true }); } catch (e) { /* ignore */ } }
       render();
     });
@@ -172,9 +172,6 @@ window.SL.state = {
         pop.classList.toggle('is-on');
         nbtn.setAttribute('aria-expanded', pop.classList.contains('is-on') ? 'true' : 'false');
         if (pop.classList.contains('is-on')) renderNotifPop();
-      });
-      document.addEventListener('click', (e) => {
-        if (!pop.contains(e.target) && e.target !== nbtn && !nbtn.contains(e.target)) pop.classList.remove('is-on');
       });
     }
     const acc = document.getElementById('account-btn');
@@ -249,6 +246,14 @@ window.SL.state = {
     admin: 'admin', 'admin-suppliers': 'admin-suppliers', 'admin-accounts': 'admin-accounts'
   };
 
+  // pages that belong to one role (the browser's Back button can reach them after a role switch)
+  const ROLE_ONLY = {
+    search: 'factory', results: 'factory', assistant: 'factory', network: 'factory',
+    inventory: 'supplier', enquiries: 'supplier',
+    admin: 'admin', 'admin-suppliers': 'admin', 'admin-accounts': 'admin'
+  };
+  let shownFor = '';
+
   function render() {
     const host = document.getElementById('app');
     const s = session();
@@ -265,11 +270,13 @@ window.SL.state = {
 
     const factory = REGISTRY[r.name];
     if (!factory) { location.hash = '#/dashboard'; return; }
+    if (ROLE_ONLY[r.name] && ROLE_ONLY[r.name] !== s.role) { location.replace('#/dashboard'); return; }
     const view = factory(s.role);
     if (!view || !view.render) { location.hash = '#/dashboard'; return; }
     const page = view.render(r.param);
     page.navId = NAV_ID[r.name] || 'dashboard';
     host.innerHTML = shell(page);
+    shownFor = s.accountId;
     bindChrome();
     if (page.mount) page.mount(document.getElementById('view'));
     document.title = 'SpareLink AI — ' + page.title;
@@ -287,14 +294,22 @@ window.SL.state = {
     try {
       // register routing before the (possibly slow) first load so deep links work
       window.addEventListener('hashchange', render);
+      // one listener for the whole session: render() replaces the popover each time
+      document.addEventListener('click', (e) => {
+        const pop = document.getElementById('notif-pop');
+        const nbtn = document.getElementById('notif-btn');
+        if (pop && nbtn && !pop.contains(e.target) && !nbtn.contains(e.target)) pop.classList.remove('is-on');
+      });
       // same-browser sync: pick up supplier responses when the user returns to this tab.
       // skipped while a modal is open or a form field has focus, so typing is never interrupted.
-      window.addEventListener('focus', () => {
+      // only redraws when the saved data changed, so unsaved text and a chosen photo are kept.
+      window.addEventListener('focus', async () => {
         if (!session()) return;
         if (document.querySelector('#sl-modal.is-on')) return;
         const ae = document.activeElement;
         if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
-        render();
+        const changed = await db().refresh();
+        if (changed || (session() || {}).accountId !== shownFor) render();
       });
       await db().list('suppliers');
       await db().list('inventory');
