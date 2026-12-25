@@ -10,6 +10,8 @@ window.SL.state = {
   results: null,
   filters: { radius: 40, condition: 'all', sort: 'relevance', onlyStock: true },
   activeRequestId: '',
+  lineDown: false,
+  priorityBefore: '',
   compare: []
 };
 
@@ -110,7 +112,7 @@ window.SL.state = {
       + '      <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open navigation">☰</button>'
       + '      <div><h1>' + ui().esc(page.title) + '</h1><div class="sub">' + ui().esc(page.sub || '') + '</div></div>'
       + '      <div class="topbar-right">'
-      + (s.role === 'factory' ? '<a class="btn btn-sm btn-signal" href="#/search">Line down</a>' : '')
+      + (s.role === 'factory' ? '<button class="btn btn-sm btn-signal" id="line-down" type="button">Line down</button>' : '')
       + '        <span class="banner-demo" title="All inventory is simulated">Simulated stock</span>'
       + '        <button class="icon-btn" id="notif-btn" type="button" aria-label="Notifications" aria-expanded="false">Alerts'
       + (c.unread ? '<span class="badge-dot">' + c.unread + '</span>' : '') + '</button>'
@@ -121,6 +123,43 @@ window.SL.state = {
       + '    <main class="page" id="view">' + page.html + '</main>'
       + '  </div>'
       + '</div>';
+  }
+
+  /* ---------------- demo role switching ---------------- */
+  // Remembers the account last used for each role, so "Factory view" returns to the
+  // factory that sent the enquiry and "Supplier view" to the supplier that received it.
+  const lastByRole = {};
+
+  function switchTo(acc, hash) {
+    const cur = session();
+    if (cur) lastByRole[cur.role] = cur.accountId;
+    db().setSession({ accountId: acc.id, email: acc.email, role: acc.role, name: acc.name, org_name: acc.org_name, supplier_id: acc.supplier_id || '', at: Date.now() });
+    window.SL.state.results = null;
+    window.SL.state.parsed = null;
+    window.SL.state.lineDown = false;
+    ui().toast('Switched to ' + (acc.org_name || acc.role) + ' (demo only).', 'ok');
+    location.hash = hash;
+    render();
+  }
+
+  function accountFor(role) {
+    const accs = db().getCache().accounts || [];
+    return accs.find((a) => a.id === lastByRole[role] && a.role === role)
+      || accs.find((a) => String(a.email || '').toLowerCase() === role + '@demo.in');
+  }
+
+  // Open the inbox of a supplier that received this factory's request (its latest one by
+  // default), preferring the main demo supplier when it is one of several.
+  function switchToSupplier(requestId) {
+    const s = session();
+    const accs = db().getCache().accounts || [];
+    const mine = db().requests().filter((r) => r.buyer_account_id === s.accountId);
+    const reqId = requestId || (mine.length ? mine[mine.length - 1].id : '');
+    const ids = db().enquiries().filter((e) => e.request_id === reqId).map((e) => e.supplier_id);
+    const got = accs.filter((a) => a.role === 'supplier' && ids.indexOf(a.supplier_id) > -1);
+    const acc = got.find((a) => a.email === 'supplier@demo.in') || got[0] || accountFor('supplier');
+    if (!acc) { ui().toast('Demo supplier account not found yet.', 'err'); return; }
+    switchTo(acc, '#/enquiries');
   }
 
   /* ---------------- notifications ---------------- */
@@ -174,6 +213,8 @@ window.SL.state = {
         if (pop.classList.contains('is-on')) renderNotifPop();
       });
     }
+    const down = document.getElementById('line-down');
+    if (down) down.addEventListener('click', () => window.SL.views.search.setLineDown(true));
     const acc = document.getElementById('account-btn');
     if (acc) acc.addEventListener('click', () => {
       const s = session();
@@ -194,17 +235,11 @@ window.SL.state = {
     const logout = document.getElementById('logout-btn');
     if (logout) logout.addEventListener('click', signOut);
     document.querySelectorAll('[data-switch-role]').forEach((b) => {
-      b.addEventListener('click', async () => {
+      b.addEventListener('click', () => {
         const target = b.getAttribute('data-switch-role');
-        const email = target + '@demo.in';
-        const acc = (db().getCache().accounts || []).find((a) => String(a.email || '').toLowerCase() === email);
+        const acc = accountFor(target);
         if (!acc) { ui().toast('Demo ' + target + ' account not found yet.', 'err'); return; }
-        db().setSession({ accountId: acc.id, email: acc.email, role: acc.role, name: acc.name, org_name: acc.org_name, supplier_id: acc.supplier_id || '', at: Date.now() });
-        window.SL.state.results = null;
-        window.SL.state.parsed = null;
-        ui().toast('Switched to ' + (acc.org_name || target) + ' (demo only).', 'ok');
-        location.hash = '#/dashboard';
-        render();
+        switchTo(acc, '#/dashboard');
       });
     });
     const menu = document.getElementById('menu-btn');
@@ -214,8 +249,10 @@ window.SL.state = {
 
   function signOut() {
     db().clearSession();
+    Object.keys(lastByRole).forEach((k) => { delete lastByRole[k]; });
     window.SL.state.results = null;
     window.SL.state.parsed = null;
+    window.SL.state.lineDown = false;
     location.hash = '#/login';
     render();
   }
@@ -335,6 +372,6 @@ window.SL.state = {
     }
   }
 
-  window.SL.app = { render, boot, counts, navId: NAV_ID };
+  window.SL.app = { render, boot, counts, switchToSupplier, navId: NAV_ID };
   window.addEventListener('DOMContentLoaded', boot);
 })();
