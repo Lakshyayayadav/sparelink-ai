@@ -101,7 +101,14 @@ window.SL.views.marketplace = (function () {
     let t;
     q.addEventListener('input', () => {
       clearTimeout(t);
-      t = setTimeout(() => { local.q = q.value; local.page = 1; window.SL.app.render(); }, 240);
+      t = setTimeout(() => {
+        local.q = q.value; local.page = 1;
+        if (!q.isConnected) return; // already left this page
+        const typing = document.activeElement === q, at = q.selectionStart;
+        window.SL.app.render();
+        const fresh = document.getElementById('mk-q'); // render() replaced the box: put the cursor back
+        if (typing && fresh) { fresh.focus(); fresh.setSelectionRange(at, at); }
+      }, 240);
     });
     cat.addEventListener('change', () => { local.cat = cat.value; local.page = 1; window.SL.app.render(); });
     sort.addEventListener('change', () => { local.sort = sort.value; local.page = 1; window.SL.app.render(); });
@@ -262,7 +269,7 @@ window.SL.views.requestDetail = (function () {
         + '<div class="kv"><span>Area</span><b>' + ui().esc(target.area) + '</b></div>'
         + '<div class="kv"><span>Phone</span><b>' + ui().esc(target.phone) + '</b></div>'
         + '<div class="kv"><span>Rating</span><b>' + ui().stars(target.rating) + '</b></div>'
-        : '<p class="xs muted" style="margin:0">Sent to the top matching suppliers in the demo network.</p>')
+        : '<p class="xs muted" style="margin:0">Sent to ' + enqs.length + ' supplier' + (enqs.length === 1 ? '' : 's') + ' in the demo network.</p>')
       + '    </div></div>'
       + (isSupplier && enqs.some((e) => e.status !== 'quoted') ? '<div class="panel"><div class="panel-body">'
         + '<p class="section-title">Your action</p>'
@@ -334,10 +341,7 @@ window.SL.views.requestDetail = (function () {
       if (e) {
         location.hash = '#/enquiries';
         window.SL.app.render();
-        setTimeout(() => {
-          const btn = document.querySelector('[data-quote="' + e.id + '"]');
-          if (btn) btn.click();
-        }, 200);
+        window.SL.views.enquiries.openQuote(e);
       }
     });
   }
@@ -352,23 +356,32 @@ window.SL.views.assistant = (function () {
   const local = { thread: [] };
 
   function seedThread() {
-    if (local.thread.length) return;
-    local.thread.push({
+    if (!local.thread.length) local.thread.push({
       role: 'ai',
-      text: 'I\'m the SpareLink sourcing assistant. Tell me what failed and how urgent it is — for example “line stopped, need 4 SKF 6205-2RS bearings, 25 mm bore, Butibori”.\n\nI can also explain any search result you have on screen, suggest alternatives, or tell you which suppliers to contact first.'
+      text: 'I\'m the SpareLink sourcing assistant. Tell me what failed and how urgent it is — for example “line stopped, need 4 SKF 6205-2RS bearings, 25 mm bore, Butibori”.<br><br>I can also explain any search result you have on screen, suggest alternatives, or tell you which suppliers to contact first.'
     });
     const seed = window.SL.state.assistantSeed;
     if (seed && seed.parsed && seed.results) {
       local.thread.push({ role: 'user', text: 'Explain the results from my last search.' });
-      local.thread.push({ role: 'ai', text: window.SL.ai.explain(seed.parsed, seed.results) + '\n\n' + window.SL.ai.brainAdvice(seed.results, seed.parsed).map((t) => '• ' + t).join('\n') });
+      local.thread.push({ role: 'ai', text: window.SL.ai.explain(seed.parsed, seed.results) + '<br><br>' + window.SL.ai.brainAdvice(seed.results, seed.parsed).map((t) => '• ' + t).join('<br>') });
+      window.SL.state.assistantSeed = null; // shown once; the next "Ask the assistant" sets a new one
     }
+  }
+
+  function requirementHtml() {
+    const parsed = window.SL.state.parsed;
+    const results = window.SL.state.results;
+    return parsed ? '<div class="kv"><span>Category</span><b>' + ui().esc(parsed.category || '—') + '</b></div>'
+        + '<div class="kv"><span>Model</span><b class="mono">' + ui().esc((parsed.models || []).join(', ') || '—') + '</b></div>'
+        + '<div class="kv"><span>Bore / OD</span><b>' + (parsed.dims.bore || '—') + ' / ' + (parsed.dims.od || '—') + ' mm</b></div>'
+        + '<div class="kv"><span>Quantity</span><b>' + parsed.quantity + ' ' + ui().esc(parsed.unit || 'pcs') + '</b></div>'
+        + '<div class="kv"><span>Priority</span><b style="text-transform:capitalize">' + ui().esc(parsed.priority) + '</b></div>'
+        + '<div class="kv"><span>Exact / alt</span><b>' + (results ? results.exact.length : 0) + ' / ' + (results ? results.alternatives.length : 0) + '</b></div>'
+        : '<p class="small muted" style="margin:0">No active requirement. <a href="#/search">Run an AI search</a> and the assistant will explain those results.</p>';
   }
 
   function render() {
     seedThread();
-    const s = db().session();
-    const parsed = window.SL.state.parsed;
-    const results = window.SL.state.results;
 
     const html = ''
       + '<div class="page-head"><div><h2>AI sourcing assistant</h2><p>Understands part requirements, explains matches, recommends next steps</p></div>'
@@ -397,14 +410,8 @@ window.SL.views.assistant = (function () {
       + '    </div>'
       + '  </div>'
       + '  <aside class="stack">'
-      + '    <div class="panel"><div class="panel-head"><h3>Current requirement</h3></div><div class="panel-body">'
-      + (parsed ? '<div class="kv"><span>Category</span><b>' + ui().esc(parsed.category || '—') + '</b></div>'
-        + '<div class="kv"><span>Model</span><b class="mono">' + ui().esc((parsed.models || []).join(', ') || '—') + '</b></div>'
-        + '<div class="kv"><span>Bore / OD</span><b>' + (parsed.dims.bore || '—') + ' / ' + (parsed.dims.od || '—') + ' mm</b></div>'
-        + '<div class="kv"><span>Quantity</span><b>' + parsed.quantity + ' ' + ui().esc(parsed.unit || 'pcs') + '</b></div>'
-        + '<div class="kv"><span>Priority</span><b style="text-transform:capitalize">' + ui().esc(parsed.priority) + '</b></div>'
-        + '<div class="kv"><span>Exact / alt</span><b>' + (results ? results.exact.length : 0) + ' / ' + (results ? results.alternatives.length : 0) + '</b></div>'
-        : '<p class="small muted" style="margin:0">No active requirement. <a href="#/search">Run an AI search</a> and the assistant will explain those results.</p>')
+      + '    <div class="panel"><div class="panel-head"><h3>Current requirement</h3></div><div class="panel-body" id="chat-req">'
+      + requirementHtml()
       + '    </div></div>'
       + '    <div class="panel"><div class="panel-body">'
       + '      <p class="section-title">What I can do</p>'
@@ -429,19 +436,19 @@ window.SL.views.assistant = (function () {
     const parsed = st.parsed;
     const ai = window.SL.ai;
 
-    if (/contact|who first|supplier.*first|which supplier/.test(t)) {
+    if (/\bcontact\b|who first|supplier.*first|which supplier/.test(t)) {
       if (!results || !results.all.length) return 'Run a search first so I know what part we\'re sourcing. Then I\'ll rank the suppliers by distance, stock depth and response time.';
       const top = results.all.slice(0, 3);
       return 'Contact these three in this order:<br><br>' + top.map((r, i) => (i + 1) + '. <b>' + window.SL.ui.esc(r.supplier.name) + '</b> — ' + window.SL.ui.distanceLabel(r.distance_km) + ', ' + window.SL.ui.replyTime(r.supplier.response_mins) + ', ' + (r.kind === 'exact' ? '<b>exact match</b>' : 'alternative') + ', ' + window.SL.ui.money(r.item.price) + '/unit.<br><span class="xs muted">' + window.SL.ui.esc(r.supplier.phone) + ' · ' + window.SL.ui.esc(r.supplier.open_hours) + '</span>').join('')
         + '<br><br>Send the request to at least two of them — for a stoppage, parallel enquiries beat sequential phone calls.';
     }
-    if (/refurb|used|second hand|recondition/.test(t)) {
-      const alts = results ? results.all.filter((r) => r.item.condition !== 'new') : [];
+    if (/refurb|\bused\b|second hand|recondition/.test(t)) {
+      const alts = results ? results.all.filter((r) => r.item.condition !== 'new').sort((a, b) => a.item.price - b.item.price) : [];
       if (!alts.length) return 'There are no refurbished or used options in the current result set. In general, a refurbished unit is acceptable for non-critical duty if it comes with a replacement note and you verify the seal, grease and radial play before fitting. For a critical machine, prefer new stock.';
       const a = alts[0];
       return 'There ' + (alts.length === 1 ? 'is 1 refurbished/used option' : 'are ' + alts.length + ' refurbished/used options') + '. Cheapest: <b>' + window.SL.ui.esc(a.item.part_name) + '</b> from ' + window.SL.ui.esc(a.supplier.name) + ' at ' + window.SL.ui.money(a.item.price) + ' (' + window.SL.ui.esc(a.item.condition) + ', ' + window.SL.ui.distanceLabel(a.distance_km) + ').<br><br>Acceptable when: ' + (a.item.condition === 'refurbished' ? 'the shop gives a written replacement note' : 'you inspect it before payment') + ', dimensional tolerance is re-checked, and the machine is not on continuous critical duty. ' + (parsed && parsed.priority === 'critical' ? 'Because this request is <b>critical</b>, I\'d buy new stock today and keep the refurb as a standby.' : 'For planned maintenance it is a legitimate cost saving.');
     }
-    if (/verify|check|risk|fitment|wrong/.test(t)) {
+    if (/verify|\bcheck\b(?! valve)|risk|fitment|wrong/.test(t)) {
       const pts = [];
       if (parsed) {
         if (parsed.models && parsed.models.length) pts.push('Confirm the model code <b>' + window.SL.ui.esc(parsed.models[0]) + '</b> matches the nameplate or the failed part, including seal/shield suffix (2RS vs ZZ).');
@@ -451,7 +458,7 @@ window.SL.views.assistant = (function () {
       } else pts.push('Run a search first and I\'ll give you the specific checks for that part.');
       return pts.map((p) => '• ' + p).join('<br>');
     }
-    if (/price|cost|cheap|budget|rate/.test(t)) {
+    if (/price|cost|cheap|budget|\brates?\b/.test(t)) {
       if (!results || !results.all.length) return 'No pricing context yet — run a search and I\'ll compare unit prices, total cost for your quantity and any refurbished savings.';
       const sorted = results.all.slice().sort((a, b) => a.item.price - b.item.price);
       return 'Price range for this requirement: <b>' + window.SL.ui.money(sorted[0].item.price) + ' – ' + window.SL.ui.money(sorted[sorted.length - 1].item.price) + '</b> per unit.<br><br>'
@@ -472,6 +479,9 @@ window.SL.views.assistant = (function () {
     const res = ai.match(p, db().inventory(), db().suppliers(), buyer && buyer.area ? buyer.area : 'Butibori MIDC');
     st.parsed = p;
     st.results = res;
+    st.query = text; // the search page and a broadcast both use this
+    st.mode = 'nl';
+    st.compare = [];
     if (!res.all.length) {
       return 'I read that as ' + (p.category ? '<b>' + p.category + '</b>' : 'a spare-parts requirement') + (p.models.length ? ' (code ' + window.SL.ui.esc(p.models[0]) + ')' : '') + ', but found nothing in the simulated network.<br><br>Try adding the model number, bore/OD size or brand — or raise a sourcing request so suppliers can propose a fitment.';
     }
@@ -507,12 +517,8 @@ window.SL.views.assistant = (function () {
       setTimeout(() => {
         tip.remove();
         push('ai', reply(text));
-        // if the answer changed results, refresh the sidebar numbers next paint
-        const aside = root.querySelectorAll('.kv b');
-        if (aside.length && window.SL.state.results) {
-          const kv = Array.from(root.querySelectorAll('.kv')).find((k) => k.textContent.indexOf('Exact / alt') > -1);
-          if (kv) kv.querySelector('b').textContent = window.SL.state.results.exact.length + ' / ' + window.SL.state.results.alternatives.length;
-        }
+        // the answer may have changed the requirement
+        root.querySelector('#chat-req').innerHTML = requirementHtml();
       }, 620);
     }
 

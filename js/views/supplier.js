@@ -185,7 +185,7 @@ window.SL.views.inventory = (function () {
       const rows = db().inventory().filter((i) => i.supplier_id === s.supplier_id);
       const head = ['part_name', 'model_no', 'category', 'brand', 'specs', 'qty', 'unit', 'price', 'condition', 'lead_time_days', 'status'];
       const csv = [head.join(',')].concat(rows.map((r) => head.map((k) => '"' + String(r[k] == null ? '' : r[k]).replace(/"/g, '""') + '"').join(','))).join('\n');
-      const blob = new Blob([csv], { type: 'text/csv' });
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'sparelink-inventory.csv';
@@ -365,7 +365,10 @@ window.SL.views.enquiries = (function () {
 
   function openQuote(e) {
     const inv = db().inventory().filter((i) => i.supplier_id === e.supplier_id);
-    const suggestion = inv.find((i) => String(e.part_name).toLowerCase().indexOf(String(i.part_name).toLowerCase().slice(0, 12)) > -1);
+    // price from the listing the buyer picked, else one whose full name is in the enquiry
+    const linked = db().requests().find((r) => r.id === e.request_id) || {};
+    const suggestion = inv.find((i) => i.id === linked.matched_inventory_id)
+      || inv.find((i) => i.part_name && String(e.part_name).toLowerCase().indexOf(String(i.part_name).toLowerCase()) > -1);
     ui().modal({
       title: 'Quote for ' + e.buyer_org,
       body: ''
@@ -416,5 +419,5 @@ window.SL.views.enquiries = (function () {
     });
   }
 
-  return { render: render };
+  return { render: render, openQuote: openQuote };
 })();

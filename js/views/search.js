@@ -116,9 +116,12 @@ window.SL.views.search = (function () {
       st.query = text;
       await new Promise((r) => setTimeout(r, 260));
 
+      // filename codes count only for a photo search, and only while they are still in the text
+      const flat = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
       const hint = {
         source: st.mode,
-        models: st.imageHints ? st.imageHints.filename.match(/[a-z0-9]*-?[0-9]{3,}[a-z0-9-]*/gi) : null
+        models: st.mode === 'image' && st.imageHints
+          ? (st.imageHints.filename.match(/[a-z0-9]*-?[0-9]{3,}[a-z0-9-]*/gi) || []).filter((m) => flat(text).indexOf(flat(m)) > -1) : null
       };
       const parsed = ai().parse(text, hint);
       const inventory = db().inventory();
@@ -178,7 +181,7 @@ window.SL.views.search = (function () {
       + '  <div class="parsed-grid">'
       + items.map((it) => '<div class="parsed-item"><span>' + it[0] + '</span><b>' + ui().esc(it[1]) + '</b></div>').join('')
       + '  </div>'
-      + (st.imageHints ? '<div class="ai-note" style="background:var(--amber-bg);color:#6d4708"><span class="spark" style="color:#b45309">⚠</span><span>' + ui().esc(st.imageHints.note) + '</span></div>' : '')
+      + (p.source === 'image' && st.imageHints ? '<div class="ai-note" style="background:var(--amber-bg);color:#6d4708"><span class="spark" style="color:#b45309">⚠</span><span>' + ui().esc(st.imageHints.note) + '</span></div>' : '')
       + '  <div class="ai-note"><span>' + ai().explain(p, st.results) + '</span></div>'
       + '  <div class="btn-row" style="margin-top:.8rem">'
       + '    <button class="btn btn-sm btn-ghost" id="refine" type="button">✎ Refine requirement</button>'
@@ -217,7 +220,10 @@ window.SL.views.search = (function () {
       onMount: (box, close) => {
         box.querySelector('[data-x]').addEventListener('click', close);
         box.querySelector('[data-apply]').addEventListener('click', () => {
-          p.category = box.querySelector('#rf-cat').value.trim();
+          // accept "bearing" or "bearings" for the category stored as "Bearings"
+          const typed = box.querySelector('#rf-cat').value.trim();
+          p.category = db().inventory().map((i) => i.category).find((c) => String(c).toLowerCase() === typed.toLowerCase())
+            || ai().parse(typed).category || typed;
           const mv = box.querySelector('#rf-model').value.trim();
           p.models = mv ? [mv.toUpperCase()] : [];
           p.brand = box.querySelector('#rf-brand').value.trim();
@@ -228,6 +234,9 @@ window.SL.views.search = (function () {
           p.confidence = Math.min(0.97, p.confidence + 0.12);
           const buyer = db().currentAccount();
           st.results = ai().match(p, db().inventory(), db().suppliers(), buyer && buyer.area ? buyer.area : 'Butibori MIDC');
+          // the basket holds old rows: swap in the re-scored ones so totals use the new quantity
+          const rescored = st.results.exact.concat(st.results.alternatives);
+          st.compare = st.compare.map((c) => rescored.find((r) => r.item.id === c.item.id)).filter(Boolean);
           close();
           const root = document.getElementById('view');
           renderParsed(root);
@@ -368,7 +377,7 @@ window.SL.views.search = (function () {
       + '  </div>'
       + '  <div class="pc-why"><span>'
       + (r.reasons.length ? r.reasons.join(' ') : 'Similar category and specification — verify fitment before ordering.')
-      + (r.cautions.length ? ' <span class="muted">' + r.cautions.join(' ') + '</span>' : '')
+      + (r.cautions.length ? ' <span class="muted">' + ui().esc(r.cautions.join(' ')) + '</span>' : '')
       + '</span></div>'
       + '  <div class="pc-foot">'
       + '    <div class="pc-supplier">'
@@ -492,6 +501,8 @@ window.SL.views.search = (function () {
     const p = st.parsed || { quantity: 1, priority: 'urgent' };
     const acc = db().currentAccount() || {};
     const target = r || null;
+    const unit = (target ? target.item.unit : p.unit) || 'pcs';
+    const matched = !!(st.results && st.results.all.length);
     ui().modal({
       title: target ? 'Send sourcing enquiry' : 'Broadcast sourcing request',
       body: ''
@@ -508,7 +519,7 @@ window.SL.views.search = (function () {
         + ['Within 4 hours', 'Within 24 hours', 'Within 2–3 days', 'This week'].map((v) => '<option>' + v + '</option>').join('')
         + '</select></div>'
         + '<div class="field"><label for="en-note">Message to supplier</label><textarea class="textarea" id="en-note">'
-        + ui().esc('Urgent requirement for ' + (p.quantity || 1) + ' ' + (p.unit || 'pcs') + ' of ' + (target ? target.item.part_name : (st.query || 'the part above')) + '. Please confirm availability, price and earliest pickup. Line is waiting — appreciate a quick reply.')
+        + ui().esc('Urgent requirement for ' + (p.quantity || 1) + ' ' + unit + ' of ' + (target ? target.item.part_name : (st.query || 'the part above')) + '. Please confirm availability, price and earliest pickup. Line is waiting — appreciate a quick reply.')
         + '</textarea></div>'
         + '<div class="field"><label>Delivery channel</label><div class="stack-sm">'
         + '<label class="chip chip-outline" style="cursor:pointer;padding:.45rem .7rem"><input type="radio" name="ch" value="in_app" checked> In-app supplier dashboard <span class="muted">(real record, delivered)</span></label>'
@@ -539,8 +550,8 @@ window.SL.views.search = (function () {
               title: 'Sourcing request sent',
               body: ''
                 + '<div class="timeline">'
-                + '  <div class="tl-item done"><span class="tl-dot"></span><div><b>Request created</b><p class="small muted" style="margin:0">' + ui().esc(part) + ' · ' + qty + ' ' + (p.unit || 'pcs') + ' · ' + ui().esc(pri) + '</p></div></div>'
-                + '  <div class="tl-item done"><span class="tl-dot"></span><div><b>Enquiry delivered to supplier inbox</b><p class="small muted" style="margin:0">' + ui().esc(target ? target.supplier.name : 'All matching suppliers') + '</p></div></div>'
+                + '  <div class="tl-item done"><span class="tl-dot"></span><div><b>Request created</b><p class="small muted" style="margin:0">' + ui().esc(part) + ' · ' + qty + ' ' + ui().esc(unit) + ' · ' + ui().esc(pri) + '</p></div></div>'
+                + '  <div class="tl-item done"><span class="tl-dot"></span><div><b>Enquiry delivered to supplier inbox</b><p class="small muted" style="margin:0">' + ui().esc(target ? target.supplier.name : matched ? 'All matching suppliers' : 'All suppliers in the network') + '</p></div></div>'
                 + '  <div class="tl-item"><span class="tl-dot"></span><div><b>Supplier responds with a quote</b><p class="small muted" style="margin:0">Sign in as a supplier to reply from their dashboard.</p></div></div>'
                 + '</div>'
                 + (ch !== 'in_app' ? '<div class="disclaimer" style="margin-top:.8rem"><span>Email / WhatsApp delivery is <b>simulated</b> in this build — no external messaging integration is connected.</span></div>' : '')
@@ -580,17 +591,20 @@ window.SL.views.search = (function () {
     const acc = db().currentAccount() || {};
     const now = Date.now();
     const target = o.target;
+    const unit = (target ? target.item.unit : S().parsed && S().parsed.unit) || 'pcs';
     const req = await db().create('requests', {
       id: db().uid('req'), buyer_account_id: db().session().accountId, buyer_org: acc.org_name || 'Demo Factory',
       buyer_contact: acc.phone || '', part_name: o.part, part_ref: o.ref, quantity: o.qty,
-      unit: (S().parsed && S().parsed.unit) || 'pcs', priority: o.pri, needed_by: o.by, notes: o.note,
+      unit: unit, priority: o.pri, needed_by: o.by, notes: o.note,
       target_supplier_id: target ? target.supplier.id : '',
       matched_inventory_id: target ? target.item.id : '',
       offered_price: target ? target.item.price : 0,
       status: 'open', quote_amount: 0, quote_note: '', created_at: now, updated_at: now
     });
 
-    const supplierIds = target ? [target.supplier.id] : Array.from(new Set((S().results ? S().results.all.slice(0, 3) : []).map((r) => r.supplier.id)));
+    let supplierIds = target ? [target.supplier.id] : Array.from(new Set((S().results ? S().results.all.slice(0, 3) : []).map((r) => r.supplier.id)));
+    // nothing matched: ask the whole network, otherwise the request would reach nobody
+    if (!supplierIds.length) supplierIds = db().suppliers().map((s) => s.id);
     const accounts = db().getCache().accounts || [];
 
     for (const sid of supplierIds) {
@@ -609,12 +623,13 @@ window.SL.views.search = (function () {
         await db().create('notifications', {
           id: db().uid('ntf'), account_id: sacc.id, audience: 'supplier',
           title: (o.pri === 'critical' ? 'Critical' : o.pri === 'urgent' ? 'Urgent' : 'New') + ' enquiry: ' + o.part,
-          body: (acc.org_name || 'A factory') + ' needs ' + o.qty + ' ' + ((S().parsed && S().parsed.unit) || 'pcs') + ' — ' + o.by + '.',
+          body: (acc.org_name || 'A factory') + ' needs ' + o.qty + ' ' + unit + ' — ' + o.by + '.',
           kind: o.pri === 'critical' ? 'urgent' : 'enquiry', link: '#/enquiries', read: false, created_at: now
         });
       }
-      if (sup) ui().toast('Enquiry delivered to ' + sup.name + '.', 'ok');
+      if (sup && supplierIds.length <= 3) ui().toast('Enquiry delivered to ' + sup.name + '.', 'ok');
     }
+    if (supplierIds.length > 3) ui().toast('Enquiry delivered to ' + supplierIds.length + ' suppliers.', 'ok');
 
     await db().create('notifications', {
       id: db().uid('ntf'), account_id: db().session().accountId, audience: 'factory',
