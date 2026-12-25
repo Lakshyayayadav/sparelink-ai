@@ -18,6 +18,7 @@ window.SL.views.search = (function () {
     const st = S();
     const hasResults = !!(st.results && st.parsed);
     const html = ''
+      + '<div id="line-slot">' + lineBanner() + '</div>'
       + '<div class="search-hero">'
       + '  <h2>What part do you need?</h2>'
       + '  <p>Describe it in plain language, paste a model number, or upload a photo. SpareLink picks out the model, size and quantity, then searches the Nagpur supplier network.</p>'
@@ -51,8 +52,37 @@ window.SL.views.search = (function () {
     return { html: html, title: 'AI part search', sub: 'Requirement extraction · exact vs alternative matching', mount: mount, hasResults: hasResults };
   }
 
+  /* ---------------- line down ---------------- */
+  // While on, every search is critical. Undo puts back the priority read from the text.
+  function lineBanner() {
+    if (!S().lineDown) return '';
+    return '<div class="disclaimer" role="status" style="margin-bottom:1rem;align-items:center;justify-content:space-between">'
+      + '<span><b>Line down.</b> This search and its enquiries are marked critical.</span>'
+      + '<button class="btn btn-sm btn-ghost" id="line-undo" type="button">Undo</button></div>';
+  }
+
+  function bindLineUndo() {
+    const undo = document.getElementById('line-undo');
+    if (undo) undo.addEventListener('click', () => setLineDown(false));
+  }
+
+  function setLineDown(on) {
+    const st = S();
+    if (on && !st.lineDown) st.priorityBefore = st.parsed ? st.parsed.priority : '';
+    if (st.parsed) st.parsed.priority = on ? 'critical' : st.priorityBefore || 'standard';
+    st.lineDown = on;
+    const slot = document.getElementById('line-slot');
+    if (!slot) { if (on) location.hash = '#/search'; return; }
+    // already on the search page: update in place so typed text and a chosen photo are kept
+    slot.innerHTML = lineBanner();
+    bindLineUndo();
+    const root = document.getElementById('view');
+    if (st.parsed && st.results) { renderParsed(root); renderResults(root); }
+  }
+
   function mount(root) {
     const st = S();
+    bindLineUndo();
     const q = root.querySelector('#q');
     const go = root.querySelector('#go');
     const imgRow = root.querySelector('#img-row');
@@ -120,10 +150,12 @@ window.SL.views.search = (function () {
       const flat = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
       const hint = {
         source: st.mode,
+        priority: st.lineDown ? 'critical' : '',
         models: st.mode === 'image' && st.imageHints
           ? (st.imageHints.filename.match(/[a-z0-9]*-?[0-9]{3,}[a-z0-9-]*/gi) || []).filter((m) => flat(text).indexOf(flat(m)) > -1) : null
       };
       const parsed = ai().parse(text, hint);
+      if (st.lineDown) st.priorityBefore = ai().parse(text).priority;
       const inventory = db().inventory();
       const suppliers = db().suppliers();
       const buyer = db().currentAccount();
@@ -229,8 +261,13 @@ window.SL.views.search = (function () {
           p.brand = box.querySelector('#rf-brand').value.trim();
           p.quantity = Math.max(1, parseInt(box.querySelector('#rf-qty').value, 10) || 1);
           p.dims.bore = parseFloat(box.querySelector('#rf-bore').value) || 0;
+          p.bore_guessed = false;
           p.dims.od = parseFloat(box.querySelector('#rf-od').value) || 0;
           p.priority = box.querySelector('#rf-pri').value;
+          if (st.lineDown && p.priority !== 'critical') {
+            st.priorityBefore = p.priority;
+            setLineDown(false);
+          }
           p.confidence = Math.min(0.97, p.confidence + 0.12);
           const buyer = db().currentAccount();
           st.results = ai().match(p, db().inventory(), db().suppliers(), buyer && buyer.area ? buyer.area : 'Butibori MIDC');
@@ -265,7 +302,7 @@ window.SL.views.search = (function () {
         return true;
       }).sort((a, b) => {
         if (f.sort === 'price') return a.item.price - b.item.price;
-        if (f.sort === 'distance') return (a.distance_km || 999) - (b.distance_km || 999);
+        if (f.sort === 'distance') return (a.distance_km == null ? 999 : a.distance_km) - (b.distance_km == null ? 999 : b.distance_km);
         if (f.sort === 'stock') return b.item.qty - a.item.qty;
         return b.confidence - a.confidence;
       });
@@ -293,7 +330,7 @@ window.SL.views.search = (function () {
       + '    </div></div>'
 
       + '    <div class="result-section">'
-      + '      <div class="result-head"><h3><span style="color:var(--green)">●</span> Exact matches</h3><span class="chip chip-green">' + exact.length + '</span><span class="ln"></span><span class="xs muted">Fitment verified against model, dimensions &amp; spec</span></div>'
+      + '      <div class="result-head"><h3><span style="color:var(--green)">●</span> Exact matches</h3><span class="chip chip-green">' + exact.length + '</span><span class="ln"></span><span class="xs muted">Matched on listed specs</span></div>'
       + (exact.length ? '<div class="stack-sm">' + exact.map((r, i) => card(r, p, i)).join('') + '</div>'
         : '<div class="panel"><div class="empty"><b>No exact matches inside these filters</b>Widen the radius, allow refurbished stock, or check the alternatives below.</div></div>')
       + '    </div>'
@@ -448,7 +485,7 @@ window.SL.views.search = (function () {
         + '</tr></thead><tbody>'
         + rows.map((r) => '<tr><td class="muted">' + r[0] + '</td>' + st.compare.map((c) => '<td>' + r[1](c) + '</td>').join('') + '</tr>').join('')
         + '</tbody></table></div>',
-      footer: '<button class="btn btn-ghost" data-x type="button">Close</button><button class="btn" data-best type="button">Enquire with best value</button>',
+      footer: '<button class="btn btn-ghost" data-x type="button">Close</button><button class="btn" data-best type="button">Enquire with cheapest</button>',
       onMount: (box, close) => {
         box.querySelector('[data-x]').addEventListener('click', close);
         box.querySelector('[data-best]').addEventListener('click', () => {
@@ -496,30 +533,41 @@ window.SL.views.search = (function () {
   }
 
   /* ---------------- enquiry flow ---------------- */
-  function openEnquiry(r) {
+  const NEEDED_BY = { critical: 'Within 4 hours', urgent: 'Within 24 hours', standard: 'Within 2–3 days' };
+
+  function enquiryNote(priority, quantity, unit, part) {
+    const open = { critical: 'Critical requirement', urgent: 'Urgent requirement', standard: 'Requirement' }[priority];
+    const close = { critical: ' Our line is stopped — please reply as soon as you can.', urgent: ' Appreciate a quick reply.', standard: '' }[priority];
+    return open + ' for ' + quantity + ' ' + unit + ' of ' + (part || 'the part above') + '. Please confirm availability, price and earliest pickup.' + close;
+  }
+
+  // requirement: pass one when the enquiry does not come from the current search
+  function openEnquiry(r, requirement) {
     const st = S();
-    const p = st.parsed || { quantity: 1, priority: 'urgent' };
+    const p = requirement || st.parsed || { quantity: 1, priority: 'standard' };
     const acc = db().currentAccount() || {};
     const target = r || null;
     const unit = (target ? target.item.unit : p.unit) || 'pcs';
     const matched = !!(st.results && st.results.all.length);
+    const priority = p.priority || 'standard';
+    const partName = target ? target.item.part_name : (st.query || '');
     ui().modal({
       title: target ? 'Send sourcing enquiry' : 'Broadcast sourcing request',
       body: ''
         + (target ? '<div class="chip chip-outline" style="margin-bottom:.8rem">' + ui().esc(target.item.part_name) + ' · ' + ui().esc(target.supplier.name) + '</div>' : '')
         + '<div class="grid-2" style="gap:.7rem">'
-        + '  <div class="field"><label for="en-part">Part required</label><input class="input" id="en-part" value="' + ui().esc(target ? target.item.part_name : (st.query || '')) + '"></div>'
+        + '  <div class="field"><label for="en-part">Part required</label><input class="input" id="en-part" value="' + ui().esc(partName) + '"></div>'
         + '  <div class="field"><label for="en-ref">Model / part code</label><input class="input" id="en-ref" value="' + ui().esc(target ? target.item.model_no : (p.models && p.models[0]) || '') + '"></div>'
         + '  <div class="field"><label for="en-qty">Quantity</label><input class="input" id="en-qty" type="number" min="1" value="' + (p.quantity || 1) + '"></div>'
         + '  <div class="field"><label for="en-pri">Priority</label><select class="select" id="en-pri">'
-        + ['critical', 'urgent', 'standard'].map((v) => '<option value="' + v + '"' + ((p.priority || 'urgent') === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>').join('')
+        + ['critical', 'urgent', 'standard'].map((v) => '<option value="' + v + '"' + (priority === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>').join('')
         + '</select></div>'
         + '</div>'
         + '<div class="field"><label for="en-by">Needed by</label><select class="select" id="en-by">'
-        + ['Within 4 hours', 'Within 24 hours', 'Within 2–3 days', 'This week'].map((v) => '<option>' + v + '</option>').join('')
+        + ['Within 4 hours', 'Within 24 hours', 'Within 2–3 days', 'This week'].map((v) => '<option' + (v === NEEDED_BY[priority] ? ' selected' : '') + '>' + v + '</option>').join('')
         + '</select></div>'
         + '<div class="field"><label for="en-note">Message to supplier</label><textarea class="textarea" id="en-note">'
-        + ui().esc('Urgent requirement for ' + (p.quantity || 1) + ' ' + unit + ' of ' + (target ? target.item.part_name : (st.query || 'the part above')) + '. Please confirm availability, price and earliest pickup. Line is waiting — appreciate a quick reply.')
+        + ui().esc(enquiryNote(priority, p.quantity || 1, unit, partName))
         + '</textarea></div>'
         + '<div class="field"><label>Delivery channel</label><div class="stack-sm">'
         + '<label class="chip chip-outline" style="cursor:pointer;padding:.45rem .7rem"><input type="radio" name="ch" value="in_app" checked> In-app supplier dashboard <span class="muted">(real record, delivered)</span></label>'
@@ -529,6 +577,19 @@ window.SL.views.search = (function () {
       footer: '<button class="btn btn-ghost" data-x type="button">Cancel</button><button class="btn" data-send type="button">Send request</button>',
       onMount: (box, close) => {
         box.querySelector('[data-x]').addEventListener('click', close);
+        // the message and deadline follow the priority, quantity and part until the buyer edits them
+        const f = (id) => box.querySelector('#' + id);
+        let ownNote = false, ownDeadline = false;
+        const sync = () => {
+          const pri = f('en-pri').value;
+          if (!ownDeadline) f('en-by').value = NEEDED_BY[pri];
+          if (!ownNote) f('en-note').value = enquiryNote(pri, Math.max(1, parseInt(f('en-qty').value, 10) || 1), unit, f('en-part').value.trim());
+        };
+        f('en-note').addEventListener('input', () => { ownNote = true; });
+        f('en-by').addEventListener('change', () => { ownDeadline = true; });
+        f('en-pri').addEventListener('change', sync);
+        f('en-qty').addEventListener('input', sync);
+        f('en-part').addEventListener('input', sync);
         const send = box.querySelector('[data-send]');
         send.addEventListener('click', async () => {
           const part = box.querySelector('#en-part').value.trim();
@@ -552,21 +613,19 @@ window.SL.views.search = (function () {
                 + '<div class="timeline">'
                 + '  <div class="tl-item done"><span class="tl-dot"></span><div><b>Request created</b><p class="small muted" style="margin:0">' + ui().esc(part) + ' · ' + qty + ' ' + ui().esc(unit) + ' · ' + ui().esc(pri) + '</p></div></div>'
                 + '  <div class="tl-item done"><span class="tl-dot"></span><div><b>Enquiry delivered to supplier inbox</b><p class="small muted" style="margin:0">' + ui().esc(target ? target.supplier.name : matched ? 'All matching suppliers' : 'All suppliers in the network') + '</p></div></div>'
-                + '  <div class="tl-item"><span class="tl-dot"></span><div><b>Supplier responds with a quote</b><p class="small muted" style="margin:0">Sign in as a supplier to reply from their dashboard.</p></div></div>'
+                + '  <div class="tl-item"><span class="tl-dot"></span><div><b>Supplier responds with a quote</b><p class="small muted" style="margin:0">Switch to the supplier demo to reply from their dashboard.</p></div></div>'
                 + '</div>'
                 + (ch !== 'in_app' ? '<div class="disclaimer" style="margin-top:.8rem"><span>Email / WhatsApp delivery is <b>simulated</b> in this build — no external messaging integration is connected.</span></div>' : '')
-                + '<div class="ai-note" style="margin-top:.8rem"><span>Demo tip: sign out and sign in as <b>supplier@demo.in / demo1234</b> to see this enquiry arrive in the supplier inbox and notification tray.</span></div>',
+                + '<div class="ai-note" style="margin-top:.8rem"><span>Demo tip: <b>Switch to supplier demo</b> opens the inbox of a supplier that received this enquiry.</span></div>',
               footer: '<button class="btn btn-ghost" data-x type="button">Stay here</button>'
                 + '<button class="btn btn-ghost" data-switch type="button">Switch to supplier demo</button>'
                 + '<button class="btn" data-track type="button">Track request</button>',
               onMount: (b2, c2) => {
                 b2.querySelector('[data-x]').addEventListener('click', c2);
                 b2.querySelector('[data-track]').addEventListener('click', () => { c2(); location.hash = '#/request/' + req.id; });
-                b2.querySelector('[data-switch]').addEventListener('click', async () => {
-                  await db().login('supplier@demo.in', 'demo1234');
+                b2.querySelector('[data-switch]').addEventListener('click', () => {
                   c2();
-                  location.hash = '#/enquiries';
-                  window.SL.app.render();
+                  window.SL.app.switchToSupplier(req.id);
                 });
               }
             });
@@ -641,5 +700,5 @@ window.SL.views.search = (function () {
     return req;
   }
 
-  return { render: render, openEnquiry: openEnquiry, createRequest: createRequest };
+  return { render: render, openEnquiry: openEnquiry, createRequest: createRequest, setLineDown: setLineDown };
 })();

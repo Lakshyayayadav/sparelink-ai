@@ -29,7 +29,7 @@ window.SL.views.marketplace = (function () {
     if (local.cat !== 'All') out = out.filter((r) => r.item.category === local.cat);
     if (local.sort === 'price') out.sort((a, b) => a.item.price - b.item.price);
     else if (local.sort === 'stock') out.sort((a, b) => b.item.qty - a.item.qty);
-    else if (local.sort === 'distance') out.sort((a, b) => (a.distance_km || 999) - (b.distance_km || 999));
+    else if (local.sort === 'distance') out.sort((a, b) => (a.distance_km == null ? 999 : a.distance_km) - (b.distance_km == null ? 999 : b.distance_km));
     else if (local.sort === 'rating') out.sort((a, b) => b.supplier.rating - a.supplier.rating);
     else out.sort((a, b) => String(a.item.part_name).localeCompare(String(b.item.part_name)));
     return out;
@@ -131,12 +131,7 @@ window.SL.views.marketplace = (function () {
         eta: item.lead_time_days === 0 ? 'Same-day pickup' : item.lead_time_days + ' days lead',
         total_price: item.price, available_qty: item.qty
       };
-      const p = window.SL.state.parsed;
-      window.SL.state.parsed = p || Object.assign(window.SL.ai.parse(item.part_name), {
-        category: item.category, brand: item.brand, models: item.model_no ? [item.model_no] : [],
-        quantity: 1, unit: item.unit || 'pcs', priority: 'urgent'
-      });
-      window.SL.views.search.openEnquiry(r);
+      window.SL.views.search.openEnquiry(r, { quantity: 1, unit: item.unit || 'pcs', priority: 'standard' });
     }));
   }
 
@@ -271,7 +266,7 @@ window.SL.views.requestDetail = (function () {
         + '<div class="kv"><span>Rating</span><b>' + ui().stars(target.rating) + '</b></div>'
         : '<p class="xs muted" style="margin:0">Sent to ' + enqs.length + ' supplier' + (enqs.length === 1 ? '' : 's') + ' in the demo network.</p>')
       + '    </div></div>'
-      + (isSupplier && enqs.some((e) => e.status !== 'quoted') ? '<div class="panel"><div class="panel-body">'
+      + (isSupplier && enqs.some((e) => e.supplier_id === s.supplier_id && e.status !== 'quoted') ? '<div class="panel"><div class="panel-body">'
         + '<p class="section-title">Your action</p>'
         + '<button class="btn btn-block" id="rd-quote" type="button">Send quote to buyer</button>'
         + '</div></div>' : '')
@@ -280,7 +275,7 @@ window.SL.views.requestDetail = (function () {
       + '  </aside>'
       + '</div>';
 
-    return { html: html, title: 'Request detail', sub: ui().esc(r.part_name), mount: mount };
+    return { html: html, title: 'Request detail', sub: r.part_name, mount: mount };
   }
 
   function mount(root) {
@@ -474,7 +469,8 @@ window.SL.views.assistant = (function () {
       return 'To raise the sourcing request, open the search results and press <b>Send enquiry</b> on a supplier card (or <b>Broadcast</b> to the top three at once). I\'ll prefill the part, quantity and priority. The request is written to the database, an enquiry row is created per supplier, and the supplier\'s inbox plus notification tray update immediately — switch to the supplier demo to see it.';
     }
     // fallback: treat as a new requirement
-    const p = ai.parse(text, { source: 'text' });
+    const p = ai.parse(text, { source: 'text', priority: st.lineDown ? 'critical' : '' });
+    if (st.lineDown) st.priorityBefore = ai.parse(text).priority; // what Undo goes back to
     const buyer = db().currentAccount();
     const res = ai.match(p, db().inventory(), db().suppliers(), buyer && buyer.area ? buyer.area : 'Butibori MIDC');
     st.parsed = p;

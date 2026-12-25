@@ -80,7 +80,7 @@ window.SL.views.adminOverview = (function () {
       + '      <div class="panel-head"><h3>Enquiry delivery status</h3><span class="hint">in-app vs simulated channels</span></div>'
       + '      <div class="panel-body tight">'
       + (enqs.length ? '<div class="table-scroll"><table class="data"><thead><tr><th>Supplier</th><th>Part</th><th>Channel</th><th>Delivery</th><th>Status</th></tr></thead><tbody>'
-        + enqs.slice(0, 8).map((e) => {
+        + enqs.slice().sort((a, b) => (b.created_at || 0) - (a.created_at || 0)).slice(0, 8).map((e) => {
           const s = db().supplierById(e.supplier_id) || {};
           return '<tr><td class="xs">' + ui().esc(s.name || '—') + '</td><td class="xs">' + ui().esc(e.part_name) + '</td>'
             + '<td class="xs mono">' + ui().esc(e.channel) + '</td>'

@@ -12,13 +12,17 @@ window.SL.views.facDashboard = (function () {
     const inv = db().inventory();
     const reqs = db().requests().filter((r) => r.buyer_account_id === s.accountId);
     const open = reqs.filter((r) => r.status === 'open' || r.status === 'responded');
+    // quoted requests still need the buyer, so they stay listed; latest activity first
+    const active = reqs.filter((r) => r.status === 'open' || r.status === 'responded' || r.status === 'quoted')
+      .sort((a, b) => (b.updated_at || b.created_at || 0) - (a.updated_at || a.created_at || 0));
+    const quotes = reqs.filter((r) => r.quote_amount);
     const fulfilled = reqs.filter((r) => r.status === 'fulfilled' || r.status === 'quoted');
     const enqs = db().enquiries().filter((e) => reqs.some((r) => r.id === e.request_id));
     const areas = Object.keys(window.SL_SEED.AREA_GEO);
     const nearby = sup.filter((x) => {
       const d = window.SL.ai.haversine(window.SL_SEED.AREA_GEO[acc.area] || {}, x);
       return d != null && d <= 25;
-    });
+    }).sort((a, b) => window.SL.ai.haversine(window.SL_SEED.AREA_GEO[acc.area], a) - window.SL.ai.haversine(window.SL_SEED.AREA_GEO[acc.area], b));
     const critical = open.filter((r) => r.priority === 'critical');
 
     const html = ''
@@ -54,14 +58,15 @@ window.SL.views.facDashboard = (function () {
       + '    </section>'
 
       + '    <section class="panel">'
-      + '      <div class="panel-head"><h3>Open sourcing requests</h3><a class="btn btn-sm btn-ghost" href="#/requests">View all</a></div>'
+      + '      <div class="panel-head"><h3>Open and quoted requests</h3><a class="btn btn-sm btn-ghost" href="#/requests">View all</a></div>'
       + '      <div class="panel-body tight">'
-      + (open.length ? '<div class="table-scroll"><table class="data"><thead><tr><th>Part</th><th>Qty</th><th>Priority</th><th>Status</th><th>Raised</th><th></th></tr></thead><tbody>'
-        + open.slice(0, 6).map((r) => '<tr>'
+      + (active.length ? '<div class="table-scroll"><table class="data"><thead><tr><th>Part</th><th>Qty</th><th>Priority</th><th>Status</th><th>Quote</th><th>Raised</th><th></th></tr></thead><tbody>'
+        + active.slice(0, 6).map((r) => '<tr>'
           + '<td><b>' + ui().esc(r.part_name) + '</b><div class="xs muted mono">' + ui().esc(r.part_ref || '') + '</div></td>'
           + '<td class="num">' + ui().nf(r.quantity) + ' ' + ui().esc(r.unit || 'pcs') + '</td>'
           + '<td>' + ui().priorityPill(r.priority) + '</td>'
           + '<td>' + ui().statusPill(r.status) + '</td>'
+          + '<td class="num">' + (r.quote_amount ? '<b>' + ui().money(r.quote_amount) + '</b>' : '—') + '</td>'
           + '<td class="xs muted">' + ui().timeAgo(r.created_at) + '</td>'
           + '<td><a class="btn btn-sm btn-ghost" href="#/request/' + ui().esc(r.id) + '">Open</a></td>'
           + '</tr>').join('') + '</tbody></table></div>'
@@ -92,9 +97,9 @@ window.SL.views.facDashboard = (function () {
       + '      <p class="section-title">Demo flow</p>'
       + '      <div class="timeline">'
       + '        <div class="tl-item done"><span class="tl-dot"></span><div><b class="small">Urgent bearing needed</b><p class="xs muted" style="margin:0">Run the AI demo search</p></div></div>'
-      + '        <div class="tl-item ' + (open.length ? 'done' : '') + '"><span class="tl-dot"></span><div><b class="small">Compare nearby suppliers</b><p class="xs muted" style="margin:0">Exact vs alternatives</p></div></div>'
+      + '        <div class="tl-item ' + (reqs.length ? 'done' : '') + '"><span class="tl-dot"></span><div><b class="small">Compare nearby suppliers</b><p class="xs muted" style="margin:0">Exact vs alternatives</p></div></div>'
       + '        <div class="tl-item ' + (enqs.length ? 'done' : '') + '"><span class="tl-dot"></span><div><b class="small">Send sourcing request</b><p class="xs muted" style="margin:0">' + enqs.length + ' enquiry line(s) delivered</p></div></div>'
-      + '        <div class="tl-item"><span class="tl-dot"></span><div><b class="small">Supplier quotes back</b><p class="xs muted" style="margin:0">Switch to supplier demo</p></div></div>'
+      + '        <div class="tl-item ' + (quotes.length ? 'done' : '') + '"><span class="tl-dot"></span><div><b class="small">Supplier quotes back</b><p class="xs muted" style="margin:0">' + (quotes.length ? quotes.length + ' request(s) quoted' : 'Switch to supplier demo') + '</p></div></div>'
       + '      </div>'
       + '      <button class="btn btn-block btn-soft btn-sm" id="switch-sup" type="button">Switch to supplier demo</button>'
       + '    </div></div>'
@@ -138,12 +143,7 @@ window.SL.views.facDashboard = (function () {
       setTimeout(() => { const btn = document.querySelector('#go'); if (btn) btn.click(); }, 120);
     });
     const sw = root.querySelector('#switch-sup');
-    if (sw) sw.addEventListener('click', async () => {
-      await db().login('supplier@demo.in', 'demo1234');
-      location.hash = '#/enquiries';
-      window.SL.app.render();
-      ui().toast('Now viewing the supplier inbox.', 'ok');
-    });
+    if (sw) sw.addEventListener('click', () => window.SL.app.switchToSupplier());
   }
 
   return { render: render };
