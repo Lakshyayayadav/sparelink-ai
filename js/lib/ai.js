@@ -59,11 +59,35 @@ window.SL = window.SL || {};
 
   function dimsOf(text) {
     const out = {};
-    const bore = /bore\s*([0-9.]+)\s*mm/i.exec(text) || /([0-9.]+)\s*mm\s*bore/i.exec(text);
-    const od = /od\s*([0-9.]+)\s*mm/i.exec(text) || /([0-9.]+)\s*mm\s*(?:od|outer)/i.exec(text);
-    if (bore) out.bore = parseFloat(bore[1]);
-    if (od) out.od = parseFloat(od[1]);
+    labelledSizes(text).forEach(function (s) {
+      if ((s.label === 'bore' || s.label === 'od') && !out[s.label]) out[s.label] = s.value;
+    });
     return out;
+  }
+
+  /* every "NN mm" in the text with the word that names it: "bore 25 mm" or "25 mm bore".
+     A size between two labels ("25 mm bore 52 mm OD") follows the style of the first size. */
+  const SIZE_WORDS = [
+    ['bore', 'bore|shaft|id|i\\.d\\.?|inner|inside'],
+    ['od', 'od|o\\.d\\.?|outer|outside'],
+    ['other', 'w|width|wide|t|thick|thickness|length|long|height|depth|face']
+  ];
+  const SIZE_ALT = SIZE_WORDS.map((p) => p[1]).join('|');
+  const LABEL_BEFORE = new RegExp('(?:^|[^a-z0-9.])(' + SIZE_ALT + ')(?:\\s+(?:dia|diameter|size))?\\s*(?:is|of|[:=-])?\\s*$', 'i');
+  const LABEL_AFTER = new RegExp('^\\s*(?:in\\s+)?(' + SIZE_ALT + ')(?![a-z0-9])', 'i');
+  function labelName(word) {
+    const hit = SIZE_WORDS.find((p) => new RegExp('^(?:' + p[1] + ')$', 'i').test(word));
+    return hit ? hit[0] : '';
+  }
+  function labelledSizes(text) {
+    const t = String(text || '');
+    const found = Array.from(t.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*mm\b/gi)).map(function (m) {
+      const before = LABEL_BEFORE.exec(t.slice(0, m.index));
+      const after = LABEL_AFTER.exec(t.slice(m.index + m[0].length));
+      return { value: parseFloat(m[1]), before: before ? labelName(before[1]) : '', after: after ? labelName(after[1]) : '', chained: /\d\s*(?:mm)?\s*[x×*]\s*$/i.test(t.slice(0, m.index)) };
+    });
+    const labelFirst = !!(found.length && found[0].before);
+    return found.map((s) => ({ value: s.value, chained: s.chained, label: labelFirst ? s.before || s.after : s.after || s.before }));
   }
 
   /* ---------------- which part is being asked for ---------------- */
@@ -174,10 +198,12 @@ window.SL = window.SL || {};
     // dimensions
     req.dims = dimsOf(raw);
     if (!req.dims.bore) {
-      const mm = /([0-9]{2})\s*mm/g, found = [];
-      let g;
-      while ((g = mm.exec(lower))) found.push(parseFloat(g[1]));
-      if (found.length === 1) req.dims.bore = found[0];
+      // one bare size is taken as the bore; a labelled width/OD or the last number of 25x52x15 is not
+      const sizes = labelledSizes(raw);
+      if (sizes.length === 1 && !sizes[0].label && !sizes[0].chained && sizes[0].value >= 10 && sizes[0].value < 100) {
+        req.dims.bore = sizes[0].value;
+        req.bore_guessed = true;
+      }
     }
 
     // motors / drives: power rating and speed
@@ -339,12 +365,12 @@ window.SL = window.SL || {};
 
     // ---- dimensions
     const id = itemDims(it);
-    let dimMatched = 0, dimTotal = 0, mismatch = sealDiffers ? 1 : 0;
+    let dimMatched = 0, dimTotal = 0, sizeConflict = false, mismatch = sealDiffers ? 1 : 0;
     ['bore', 'od'].forEach(function (k) {
       if (!req.dims[k]) return;
       dimTotal++;
       if (id[k] && Math.abs(id[k] - req.dims[k]) < 0.51) dimMatched++;
-      else if (id[k]) { mismatch++; cautions.push((k === 'bore' ? 'Bore ' : 'OD ') + id[k] + ' mm differs from the ' + req.dims[k] + ' mm requested.'); }
+      else if (id[k]) { mismatch++; sizeConflict = true; cautions.push((k === 'bore' ? 'Bore ' : 'OD ') + id[k] + ' mm differs from the ' + req.dims[k] + ' mm requested.'); }
     });
     if (dimTotal && dimMatched === dimTotal) {
       reasons.push('Dimensions confirmed (' + Object.keys(req.dims).filter((k) => req.dims[k]).map(function (k) {
@@ -390,7 +416,7 @@ window.SL = window.SL || {};
 
     // ---- classification
     let kind = 'alternative';
-    if (modelExact) kind = 'exact';
+    if (modelExact && !sizeConflict) kind = 'exact';
     else if ((modelFamilial || codeInName) && !mismatch) kind = 'exact';
     else if (!req.models.length && powerTotal && powerMatched === powerTotal && !mismatch) kind = 'exact';
     else if (!req.models.length && !powerTotal && dimTotal && dimMatched === dimTotal && !mismatch && coverage >= 0.55) kind = 'exact';
@@ -422,8 +448,20 @@ window.SL = window.SL || {};
   }
 
 
+  /* "6205-2RS 52 mm" names no dimension: when the listing for that code has 52 mm as its
+     OD or width, the number was not a bore */
+  function dropWrongBoreGuess(req, inventory) {
+    if (!req.bore_guessed || !req.dims.bore) return;
+    const families = req.models.map(modelFamily).filter(Boolean);
+    const other = (inventory || []).some((i) => families.indexOf(modelFamily(i.model_no)) > -1
+      && itemDims(i).bore !== req.dims.bore
+      && labelledSizes(i.specs).some((s) => s.label !== 'bore' && s.value === req.dims.bore));
+    if (other) delete req.dims.bore;
+  }
+
   function match(req, inventory, suppliers, buyerArea) {
     if (!req.category) req.category = categoryOfModel(req.models, inventory);
+    dropWrongBoreGuess(req, inventory);
     const supById = {};
     (suppliers || []).forEach(function (s) { supById[s.id] = s; });
     const buyerGeo = ((window.SL_SEED || {}).AREA_GEO || {})[buyerArea] || { lat: 21.145, lng: 79.088 };
